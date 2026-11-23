@@ -1,0 +1,2 @@
+// Layout và routing.
+export {};

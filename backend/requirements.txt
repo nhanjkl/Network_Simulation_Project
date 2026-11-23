@@ -1,0 +1,1 @@
+# TODO: fastapi, uvicorn, sqlalchemy, pydantic, pytest (ghim phiên bản khi cài)

@@ -1,0 +1,2 @@
+// Bảng số liệu.
+export {};
