@@ -1,1 +1,158 @@
-{}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nhanjkl/Network_Simulation_Project/schemas/result.schema.json",
+  "title": "result.json v1 (office-sim output)",
+  "description": "Written by office-sim next to flowmon.xml. Only forward flows (client -> server) are listed; TCP ACK flows are filtered out by port. Formulas: spec section 4.3. Delay and jitter are null when there are too few received packets to compute them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "simulator", "run_info", "topology", "summary", "by_profile", "flows"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "simulator": { "description": "e.g. \"ns-3.47\", or \"fake\" for fake_ns3.py.", "type": "string", "minLength": 1 },
+    "run_info": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "option", "load", "seed", "run", "duration_s", "wall_time_s"],
+      "properties": {
+        "run_id": { "description": "Filled in by the backend; office-sim writes \"\".", "type": "string" },
+        "option": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "load": { "enum": ["low", "high"] },
+        "seed": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "run": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "duration_s": { "type": "integer", "minimum": 10, "maximum": 120 },
+        "wall_time_s": { "description": "Real time the simulation took.", "type": "number", "minimum": 0 }
+      }
+    },
+    "topology": {
+      "description": "Written by Phong's BuildTopology; used by the frontend to draw the diagram.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodes", "links"],
+      "properties": {
+        "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } }
+      }
+    },
+    "summary": {
+      "description": "Run totals: throughput = sum T_i; delay = sum delaySum / sum rxPackets; loss = sum(tx - rx) / sum tx.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flows", "total_throughput_mbps", "mean_delay_ms", "mean_jitter_ms", "loss_pct", "pdr_pct"],
+      "properties": {
+        "flows": { "type": "integer", "minimum": 0 },
+        "total_throughput_mbps": { "$ref": "#/$defs/nonNegative" },
+        "mean_delay_ms": { "$ref": "#/$defs/nonNegativeOrNull" },
+        "mean_jitter_ms": { "$ref": "#/$defs/nonNegativeOrNull" },
+        "loss_pct": { "$ref": "#/$defs/percentOrNull" },
+        "pdr_pct": { "$ref": "#/$defs/percentOrNull" }
+      }
+    },
+    "by_profile": {
+      "description": "Both keys are always present; a profile with 0 sessions has flows = 0, throughput 0 and null delay/loss.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["web", "file"],
+      "properties": {
+        "web": { "$ref": "#/$defs/profileStats" },
+        "file": { "$ref": "#/$defs/profileStats" }
+      }
+    },
+    "flows": { "type": "array", "items": { "$ref": "#/$defs/flow" } },
+    "raw_files": {
+      "description": "Files in the same run folder, e.g. flowmon.xml, log.txt.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "ipv4": {
+      "type": "string",
+      "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$"
+    },
+    "nonNegative": { "type": "number", "minimum": 0 },
+    "nonNegativeOrNull": { "type": ["number", "null"], "minimum": 0 },
+    "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+    "percentOrNull": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "description": "ap1.., sta1.., desk1.., switch, router, server", "type": "string", "minLength": 1 },
+        "type": { "enum": ["ap", "sta", "desk", "switch", "router", "server"] },
+        "x": { "description": "Metres from the top-left corner.", "type": "number", "minimum": 0, "maximum": 20 },
+        "y": { "type": "number", "minimum": 0, "maximum": 10 },
+        "ip": { "$ref": "#/$defs/ipv4" },
+        "ap": { "description": "Station only: id of the AP it is associated with.", "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "enum": ["ap", "sta"] } } },
+          "then": { "required": ["x", "y"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "sta" } } },
+          "then": { "required": ["ap"] },
+          "else": { "not": { "required": ["ap"] } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["ap", "sta", "desk", "router", "server"] } } },
+          "then": { "required": ["ip"] }
+        }
+      ]
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "kind"],
+      "properties": {
+        "from": { "description": "A node id.", "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["wired", "bottleneck", "wifi"] },
+        "mbps": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "if": { "properties": { "kind": { "enum": ["wired", "bottleneck"] } } },
+      "then": { "required": ["mbps"] }
+    },
+    "profileStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flows", "throughput_mbps", "mean_delay_ms", "loss_pct"],
+      "properties": {
+        "flows": { "type": "integer", "minimum": 0 },
+        "throughput_mbps": { "description": "Sum of T_i over the profile's flows.", "$ref": "#/$defs/nonNegative" },
+        "mean_delay_ms": { "$ref": "#/$defs/nonNegativeOrNull" },
+        "loss_pct": { "$ref": "#/$defs/percentOrNull" }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flow_id", "src", "dst", "protocol", "profile", "node",
+        "tx_packets", "rx_packets", "tx_bytes", "rx_bytes",
+        "throughput_mbps", "mean_delay_ms", "mean_jitter_ms", "loss_pct"
+      ],
+      "properties": {
+        "flow_id": { "description": "FlowMonitor FlowId.", "type": "integer", "minimum": 1 },
+        "src": { "$ref": "#/$defs/ipv4" },
+        "dst": { "$ref": "#/$defs/ipv4" },
+        "protocol": { "enum": ["TCP", "UDP"] },
+        "profile": { "enum": ["web", "file"] },
+        "node": { "description": "Source node id (sta.. or desk..).", "type": "string", "minLength": 1 },
+        "tx_packets": { "type": "integer", "minimum": 0 },
+        "rx_packets": { "type": "integer", "minimum": 0 },
+        "tx_bytes": { "type": "integer", "minimum": 0 },
+        "rx_bytes": { "type": "integer", "minimum": 0 },
+        "delay_sum_s": { "description": "Optional raw FlowMonitor delaySum, seconds.", "$ref": "#/$defs/nonNegative" },
+        "jitter_sum_s": { "description": "Optional raw FlowMonitor jitterSum, seconds.", "$ref": "#/$defs/nonNegative" },
+        "time_first_tx_s": { "description": "Optional raw timeFirstTxPacket, seconds.", "$ref": "#/$defs/nonNegative" },
+        "time_last_rx_s": { "description": "Optional raw timeLastRxPacket, seconds.", "$ref": "#/$defs/nonNegative" },
+        "throughput_mbps": { "description": "8 * rx_bytes / ((time_last_rx - time_first_tx) * 1e6); 0 when nothing was received.", "$ref": "#/$defs/nonNegative" },
+        "mean_delay_ms": { "description": "delaySum / rx_packets * 1000; null when rx_packets = 0.", "$ref": "#/$defs/nonNegativeOrNull" },
+        "mean_jitter_ms": { "description": "jitterSum / (rx_packets - 1) * 1000; null when rx_packets < 2.", "$ref": "#/$defs/nonNegativeOrNull" },
+        "loss_pct": { "description": "(tx - rx) / tx * 100; null when tx_packets = 0.", "$ref": "#/$defs/percentOrNull" }
+      }
+    }
+  }
+}
