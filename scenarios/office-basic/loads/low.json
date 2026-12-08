@@ -1,0 +1,11 @@
+{
+  "description": "Low load: the 50 Mbps bottleneck is not saturated.",
+  "traffic": {
+    "load": "low",
+    "wifi_users": 26,
+    "profiles": [
+      { "type": "web",  "sessions": 15 },
+      { "type": "file", "sessions": 3 }
+    ]
+  }
+}

@@ -1,1 +1,17 @@
-{}
+{
+  "schema_version": "1.0",
+  "description": "Single-floor office, 20 m x 10 m. Origin (0, 0) is the top-left corner, units are metres. APs may only be placed at P1-P5.",
+  "office": { "width_m": 20, "depth_m": 10, "floors": 1 },
+  "ap_height_m": 2.5,
+  "positions": {
+    "P1": { "x": 2,  "y": 2, "label": "Top left" },
+    "P2": { "x": 18, "y": 2, "label": "Top right" },
+    "P3": { "x": 10, "y": 5, "label": "Centre" },
+    "P4": { "x": 2,  "y": 8, "label": "Bottom left" },
+    "P5": { "x": 18, "y": 8, "label": "Bottom right" }
+  },
+  "clients": {
+    "wifi": "Static, placed uniformly at random over the whole floor by seed/run, associated with the nearest AP",
+    "desktops": "Wired to the switch, no coordinates"
+  }
+}

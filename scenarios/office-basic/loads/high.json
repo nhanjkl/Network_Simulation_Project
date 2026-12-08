@@ -1,0 +1,11 @@
+{
+  "description": "High load: the 50 Mbps bottleneck is saturated and the router queue fills up.",
+  "traffic": {
+    "load": "high",
+    "wifi_users": 26,
+    "profiles": [
+      { "type": "web",  "sessions": 20 },
+      { "type": "file", "sessions": 10 }
+    ]
+  }
+}
