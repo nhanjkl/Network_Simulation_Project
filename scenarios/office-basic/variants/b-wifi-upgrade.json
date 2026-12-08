@@ -1,1 +1,22 @@
-{}
+{
+  "schema_version": "1.0",
+  "scenario_name": "Option B - high load",
+  "option": "B",
+  "office": { "width_m": 20, "depth_m": 10 },
+  "aps": [
+    { "id": "ap1", "position": "P1", "channel": 36 },
+    { "id": "ap2", "position": "P2", "channel": 44 },
+    { "id": "ap3", "position": "P3", "channel": 48 }
+  ],
+  "wired": { "desktops": 4, "lan_mbps": 1000, "lan_delay_ms": 0.5 },
+  "bottleneck": { "bandwidth_mbps": 50, "delay_ms": 10, "queue_packets": 100 },
+  "traffic": {
+    "load": "high",
+    "wifi_users": 26,
+    "profiles": [
+      { "type": "web",  "sessions": 20 },
+      { "type": "file", "sessions": 10 }
+    ]
+  },
+  "sim": { "duration_s": 30, "warmup_s": 2, "seed": 1, "run": 1 }
+}

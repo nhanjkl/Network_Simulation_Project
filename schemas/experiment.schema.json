@@ -1,1 +1,120 @@
-{}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nhanjkl/Network_Simulation_Project/schemas/experiment.schema.json",
+  "title": "config.json v1 (office-sim input)",
+  "description": "One simulation run: frontend -> backend -> ns-3. Cross-field rules JSON Schema cannot express (warmup_s < duration_s, total sessions <= wifi_users + desktops) are checked by backend pydantic and again by office-sim. See schemas/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scenario_name", "option", "office", "aps", "wired", "bottleneck", "traffic", "sim"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "scenario_name": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "option": {
+      "description": "\"A\", \"B\", \"C\" or a custom name of at most 20 characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20
+    },
+    "office": {
+      "description": "Fixed for v1: one floor, 20 m x 10 m.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width_m", "depth_m"],
+      "properties": {
+        "width_m": { "const": 20 },
+        "depth_m": { "const": 10 }
+      }
+    },
+    "aps": {
+      "description": "1-4 access points. id and position must each be unique.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/ap" },
+      "allOf": [
+        { "contains": { "properties": { "position": { "const": "P1" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "position": { "const": "P2" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "position": { "const": "P3" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "position": { "const": "P4" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "position": { "const": "P5" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "id": { "const": "ap1" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "id": { "const": "ap2" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "id": { "const": "ap3" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "id": { "const": "ap4" } } }, "minContains": 0, "maxContains": 1 }
+      ]
+    },
+    "wired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["desktops", "lan_mbps", "lan_delay_ms"],
+      "properties": {
+        "desktops": { "description": "Wired desktops on the switch.", "type": "integer", "minimum": 0, "maximum": 10 },
+        "lan_mbps": { "enum": [100, 1000] },
+        "lan_delay_ms": { "description": "CSMA delay; 0.5 ms in v1.", "type": "number", "minimum": 0, "maximum": 10 }
+      }
+    },
+    "bottleneck": {
+      "description": "Router -> server PointToPoint link.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bandwidth_mbps", "delay_ms", "queue_packets"],
+      "properties": {
+        "bandwidth_mbps": { "type": "number", "minimum": 1, "maximum": 1000 },
+        "delay_ms": { "type": "number", "minimum": 1, "maximum": 100 },
+        "queue_packets": { "type": "integer", "minimum": 10, "maximum": 1000 }
+      }
+    },
+    "traffic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["load", "wifi_users", "profiles"],
+      "properties": {
+        "load": { "enum": ["low", "high"] },
+        "wifi_users": { "description": "Wi-Fi stations, placed by seed.", "type": "integer", "minimum": 1, "maximum": 40 },
+        "profiles": {
+          "description": "At most one entry per type. Sum of sessions <= wifi_users + wired.desktops (checked by backend).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/profile" },
+          "allOf": [
+            { "contains": { "properties": { "type": { "const": "web" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "type": { "const": "file" } } }, "minContains": 0, "maxContains": 1 }
+          ]
+        }
+      }
+    },
+    "sim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["duration_s", "warmup_s", "seed", "run"],
+      "properties": {
+        "duration_s": { "type": "integer", "minimum": 10, "maximum": 120 },
+        "warmup_s": { "description": "Applications start here. Must be < duration_s (checked by backend).", "type": "number", "minimum": 0, "maximum": 10 },
+        "seed": { "description": "RngSeedManager::SetSeed", "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "run": { "description": "RngSeedManager::SetRun", "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    }
+  },
+  "$defs": {
+    "ap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "position", "channel"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^ap[1-4]$" },
+        "position": { "description": "Preset spot, see scenarios/office-basic/layout.json.", "enum": ["P1", "P2", "P3", "P4", "P5"] },
+        "channel": { "description": "5 GHz, 20 MHz channel.", "enum": [36, 40, 44, 48] }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sessions"],
+      "properties": {
+        "type": { "enum": ["web", "file"] },
+        "sessions": { "type": "integer", "minimum": 0, "maximum": 40 }
+      }
+    }
+  }
+}

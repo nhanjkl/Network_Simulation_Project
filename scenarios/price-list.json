@@ -1,1 +1,13 @@
-{}
+{
+  "description": "ASSUMED prices, only to illustrate the cost comparison (spec section 4.4). The report must state that these are not real prices.",
+  "currency": "VND",
+  "period_months": 12,
+  "ap_unit_cost": 3000000,
+  "ap_unit_note": "One 5 GHz Wi-Fi AP including installation, one-off cost",
+  "bandwidth_monthly": [
+    { "mbps": 50,  "monthly_cost": 500000 },
+    { "mbps": 100, "monthly_cost": 900000 }
+  ],
+  "formula": "total = AP count x ap_unit_cost + period_months x monthly_cost",
+  "expected_totals": { "A": 12000000, "B": 15000000, "C": 19800000 }
+}

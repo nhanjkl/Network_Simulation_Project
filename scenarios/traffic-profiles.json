@@ -1,1 +1,25 @@
-{}
+{
+  "description": "Traffic parameters (spec section 4.2). Applications run from sim.warmup_s until sim.duration_s - 2 s. Every flow goes from a client (Wi-Fi or desktop) to the server.",
+  "app_stop_before_end_s": 2,
+  "profiles": {
+    "web": {
+      "label": "Light web (interactive)",
+      "ns3_app": "OnOffApplication",
+      "transport": "TCP",
+      "packet_size_bytes": 1000,
+      "data_rate_mbps": 1,
+      "on_time":  { "distribution": "exponential", "mean_s": 1 },
+      "off_time": { "distribution": "exponential", "mean_s": 2 },
+      "port_base": 5000
+    },
+    "file": {
+      "label": "Heavy file transfer",
+      "ns3_app": "BulkSendApplication",
+      "transport": "TCP",
+      "bytes_per_session": 20000000,
+      "start_spread_s": 2,
+      "start_spread_note": "Each session starts uniformly at random in [warmup_s, warmup_s + 2 s]",
+      "port_base": 6000
+    }
+  }
+}
