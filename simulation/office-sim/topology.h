@@ -5,23 +5,24 @@
 #include "ns3/core-module.h"
 #include "ns3/internet-module.h"
 #include "ns3/network-module.h"
+#include <optional>
 #include <string>
 #include <vector>
 
 struct NodeInfo {
   std::string id;
-  std::string type;
-  double x;
-  double y;
+  std::string type;               // "ap" | "sta" | "desk" | "switch" | "router" | "server"
+  std::optional<double> x;        // required for ap, sta
+  std::optional<double> y;        // required for ap, sta
   std::string ip;
-  std::string ap;
+  std::optional<std::string> ap;  // only for sta
 };
 
 struct LinkInfo {
   std::string from;
   std::string to;
-  std::string kind;
-  double mbps;
+  std::string kind;               // "wifi" | "wired" | "bottleneck"
+  std::optional<double> mbps;     // only for wired, bottleneck
 };
 
 struct Topology {

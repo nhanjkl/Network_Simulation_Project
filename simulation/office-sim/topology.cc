@@ -7,9 +7,11 @@
 #include "ns3/mobility-module.h"
 #include "ns3/network-module.h"
 #include "ns3/point-to-point-module.h"
+#include "ns3/traffic-control-module.h"
 #include "ns3/wifi-module.h"
 
-#include <cmath>
+#include <cstdint>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -77,19 +79,22 @@ Topology BuildTopology(const ::Config& cfg) {
   }
 
   SetNodePosition(routerNode.Get(0), 10.0, 0.2, 1.0);
-  SetNodePosition(serverNode.Get(0), 22.0, 5.0, 1.0);
+  SetNodePosition(serverNode.Get(0), 20.0, 5.0, 1.0);
 
   for (size_t k = 0; k < cfg.aps.size(); ++k) {
     SetNodePosition(apNodes.Get(k), cfg.aps[k].x, cfg.aps[k].y, 2.5);
   }
 
+  int64_t streamIndex = 100;
   ns3::Ptr<ns3::UniformRandomVariable> randX = ns3::CreateObject<ns3::UniformRandomVariable>();
   randX->SetAttribute("Min", ns3::DoubleValue(0.5));
   randX->SetAttribute("Max", ns3::DoubleValue(19.5));
+  randX->SetStream(streamIndex++);
 
   ns3::Ptr<ns3::UniformRandomVariable> randY = ns3::CreateObject<ns3::UniformRandomVariable>();
   randY->SetAttribute("Min", ns3::DoubleValue(0.5));
   randY->SetAttribute("Max", ns3::DoubleValue(9.5));
+  randY->SetStream(streamIndex++);
 
   std::vector<double> staX(cfg.wifiUsers);
   std::vector<double> staY(cfg.wifiUsers);
@@ -111,14 +116,13 @@ Topology BuildTopology(const ::Config& cfg) {
     SetNodePosition(deskNodes.Get(j), deskX[j], deskY[j], 1.0);
   }
 
-  // 4. Configure Wi-Fi (802.11ac 5 GHz) with one channel object per AP subnet
+  // 4. Configure Wi-Fi (802.11ac 5 GHz) on one shared YansWifiChannel
   ns3::YansWifiChannelHelper channelHelper = ns3::YansWifiChannelHelper::Default();
-  std::vector<ns3::Ptr<ns3::YansWifiChannel>> apChannels(cfg.aps.size());
-  for (size_t k = 0; k < cfg.aps.size(); ++k) {
-    apChannels[k] = channelHelper.Create();
-  }
+  ns3::Ptr<ns3::YansWifiChannel> sharedChannel = channelHelper.Create();
 
   ns3::YansWifiPhyHelper phy;
+  phy.SetChannel(sharedChannel);
+
   ns3::WifiHelper wifi;
   wifi.SetStandard(ns3::WIFI_STANDARD_80211ac);
   wifi.SetRemoteStationManager("ns3::MinstrelHtWifiManager");
@@ -129,12 +133,12 @@ Topology BuildTopology(const ::Config& cfg) {
   for (size_t k = 0; k < cfg.aps.size(); ++k) {
     ns3::Ssid ssid = ns3::Ssid("office-" + cfg.aps[k].id);
     std::string chStr = "{" + std::to_string(cfg.aps[k].channel) + ", 20, BAND_5GHZ, 0}";
-    phy.SetChannel(apChannels[k]);
     phy.Set("ChannelSettings", ns3::StringValue(chStr));
     mac.SetType("ns3::ApWifiMac",
                 "Ssid", ns3::SsidValue(ssid),
                 "BeaconGeneration", ns3::BooleanValue(true));
     apWifiDevs[k] = wifi.Install(phy, mac, apNodes.Get(k));
+    streamIndex += wifi.AssignStreams(apWifiDevs[k], streamIndex);
   }
 
   std::vector<size_t> staBestAp(cfg.wifiUsers, 0);
@@ -158,17 +162,19 @@ Topology BuildTopology(const ::Config& cfg) {
 
     ns3::Ssid ssid = ns3::Ssid("office-" + cfg.aps[bestAp].id);
     std::string chStr = "{" + std::to_string(cfg.aps[bestAp].channel) + ", 20, BAND_5GHZ, 0}";
-    phy.SetChannel(apChannels[bestAp]);
     phy.Set("ChannelSettings", ns3::StringValue(chStr));
     mac.SetType("ns3::StaWifiMac",
                 "Ssid", ns3::SsidValue(ssid),
                 "ActiveProbing", ns3::BooleanValue(false));
     staWifiDevs[i] = wifi.Install(phy, mac, staNodes.Get(i));
+    streamIndex += wifi.AssignStreams(staWifiDevs[i], streamIndex);
   }
 
   // Assign IPv4 subnets 10.1.<k+1>.0/24 per AP cell
+  std::vector<ns3::Ipv4Address> apWifiAddrs(cfg.aps.size());
   std::vector<std::string> apIps(cfg.aps.size());
   std::vector<std::string> staIps(cfg.wifiUsers);
+  std::vector<uint32_t> staWifiIfIndices(cfg.wifiUsers, 1);
   ns3::Ipv4AddressHelper ipv4;
 
   for (size_t k = 0; k < cfg.aps.size(); ++k) {
@@ -182,10 +188,13 @@ Topology BuildTopology(const ::Config& cfg) {
     ipv4.SetBase(base.c_str(), "255.255.255.0");
     ns3::Ipv4InterfaceContainer cellIfs = ipv4.Assign(cellDevs);
 
-    apIps[k] = Ipv4ToString(cellIfs.GetAddress(0));
+    apWifiAddrs[k] = cellIfs.GetAddress(0);
+    apIps[k] = Ipv4ToString(apWifiAddrs[k]);
     for (size_t m = 0; m < stasPerAp[k].size(); ++m) {
       int staIdx = stasPerAp[k][m];
-      staIps[staIdx] = Ipv4ToString(cellIfs.GetAddress(static_cast<uint32_t>(m + 1)));
+      uint32_t idx = static_cast<uint32_t>(m + 1);
+      staIps[staIdx] = Ipv4ToString(cellIfs.GetAddress(idx));
+      staWifiIfIndices[staIdx] = cellIfs.Get(idx).second;
     }
   }
 
@@ -196,18 +205,31 @@ Topology BuildTopology(const ::Config& cfg) {
   lanCsma.SetChannelAttribute(
       "Delay", ns3::StringValue(std::to_string(cfg.lanDelayMs) + "ms"));
 
+  std::vector<ns3::Ipv4Address> routerUplinkAddrs(cfg.aps.size());
+  std::vector<uint32_t> routerUplinkIfIndices(cfg.aps.size(), 1);
+  std::vector<ns3::Ipv4Address> apUplinkAddrs(cfg.aps.size());
+  std::vector<uint32_t> apUplinkIfIndices(cfg.aps.size(), 2);
+
   for (size_t k = 0; k < cfg.aps.size(); ++k) {
     ns3::NodeContainer uplinkNodes(routerNode.Get(0), apNodes.Get(k));
     ns3::NetDeviceContainer uplinkDevs = lanCsma.Install(uplinkNodes);
     std::string base = "10.2." + std::to_string(k + 1) + ".0";
     ipv4.SetBase(base.c_str(), "255.255.255.0");
-    ipv4.Assign(uplinkDevs);
+    ns3::Ipv4InterfaceContainer uplinkIfs = ipv4.Assign(uplinkDevs);
+
+    routerUplinkAddrs[k] = uplinkIfs.GetAddress(0);
+    routerUplinkIfIndices[k] = uplinkIfs.Get(0).second;
+    apUplinkAddrs[k] = uplinkIfs.GetAddress(1);
+    apUplinkIfIndices[k] = uplinkIfs.Get(1).second;
 
     topo.links.push_back({cfg.aps[k].id, "router", "wired", cfg.lanMbps});
   }
 
   // 6. Wired CSMA LAN for desktop PCs (10.3.1.0/24)
   std::vector<std::string> deskIps(cfg.desktops);
+  ns3::Ipv4Address routerDeskAddr;
+  std::vector<uint32_t> deskIfIndices(cfg.desktops, 1);
+
   if (cfg.desktops > 0) {
     ns3::NodeContainer deskLanNodes;
     deskLanNodes.Add(routerNode.Get(0));
@@ -217,9 +239,12 @@ Topology BuildTopology(const ::Config& cfg) {
     ipv4.SetBase("10.3.1.0", "255.255.255.0");
     ns3::Ipv4InterfaceContainer deskIfs = ipv4.Assign(deskLanDevs);
 
+    routerDeskAddr = deskIfs.GetAddress(0);
     for (int j = 0; j < cfg.desktops; ++j) {
       std::string deskId = "desk" + std::to_string(j + 1);
-      deskIps[j] = Ipv4ToString(deskIfs.GetAddress(static_cast<uint32_t>(j + 1)));
+      uint32_t idx = static_cast<uint32_t>(j + 1);
+      deskIps[j] = Ipv4ToString(deskIfs.GetAddress(idx));
+      deskIfIndices[j] = deskIfs.Get(idx).second;
       topo.links.push_back({deskId, "router", "wired", cfg.lanMbps});
     }
   }
@@ -239,14 +264,53 @@ Topology BuildTopology(const ::Config& cfg) {
   ipv4.SetBase("10.10.1.0", "255.255.255.252");
   ns3::Ipv4InterfaceContainer wanIfs = ipv4.Assign(wanDevs);
 
+  // Uninstall default FqCoDelQueueDisc added by Assign() so DropTailQueue governs the bottleneck
+  ns3::TrafficControlHelper tch;
+  tch.Uninstall(wanDevs);
+
   std::string routerWanIp = Ipv4ToString(wanIfs.GetAddress(0));
   topo.serverAddr = wanIfs.GetAddress(1);
   std::string serverWanIp = Ipv4ToString(topo.serverAddr);
 
   topo.links.push_back({"router", "server", "bottleneck", cfg.bnMbps});
 
-  // 8. Build global IPv4 routing tables
-  ns3::Ipv4GlobalRoutingHelper::PopulateRoutingTables();
+  // 8. Configure static IPv4 routing across Wi-Fi cells, wired uplinks, and bottleneck
+  ns3::Ipv4StaticRoutingHelper staticRouting;
+
+  ns3::Ptr<ns3::Ipv4StaticRouting> routerStatic =
+      staticRouting.GetStaticRouting(routerNode.Get(0)->GetObject<ns3::Ipv4>());
+  for (size_t k = 0; k < cfg.aps.size(); ++k) {
+    std::string wifiNet = "10.1." + std::to_string(k + 1) + ".0";
+    routerStatic->AddNetworkRouteTo(ns3::Ipv4Address(wifiNet.c_str()),
+                                    ns3::Ipv4Mask("255.255.255.0"),
+                                    apUplinkAddrs[k],
+                                    routerUplinkIfIndices[k]);
+  }
+
+  for (size_t k = 0; k < cfg.aps.size(); ++k) {
+    ns3::Ptr<ns3::Ipv4StaticRouting> apStatic =
+        staticRouting.GetStaticRouting(apNodes.Get(k)->GetObject<ns3::Ipv4>());
+    apStatic->SetDefaultRoute(routerUplinkAddrs[k], apUplinkIfIndices[k]);
+  }
+
+  for (int i = 0; i < cfg.wifiUsers; ++i) {
+    size_t k = staBestAp[i];
+    ns3::Ptr<ns3::Ipv4StaticRouting> staStatic =
+        staticRouting.GetStaticRouting(staNodes.Get(i)->GetObject<ns3::Ipv4>());
+    staStatic->SetDefaultRoute(apWifiAddrs[k], staWifiIfIndices[i]);
+  }
+
+  if (cfg.desktops > 0) {
+    for (int j = 0; j < cfg.desktops; ++j) {
+      ns3::Ptr<ns3::Ipv4StaticRouting> deskStatic =
+          staticRouting.GetStaticRouting(deskNodes.Get(j)->GetObject<ns3::Ipv4>());
+      deskStatic->SetDefaultRoute(routerDeskAddr, deskIfIndices[j]);
+    }
+  }
+
+  ns3::Ptr<ns3::Ipv4StaticRouting> serverStatic =
+      staticRouting.GetStaticRouting(serverNode.Get(0)->GetObject<ns3::Ipv4>());
+  serverStatic->SetDefaultRoute(wanIfs.GetAddress(0), wanIfs.Get(1).second);
 
   // 9. Populate ordered clients (sta1..staN then desk1..deskM) and metadata
   for (int i = 0; i < cfg.wifiUsers; ++i) {
@@ -255,23 +319,23 @@ Topology BuildTopology(const ::Config& cfg) {
     topo.clients.Add(staNodes.Get(i));
     topo.clientIds.push_back(staId);
     topo.nodes.push_back({staId, "sta", staX[i], staY[i], staIps[i], apId});
-    topo.links.push_back({staId, apId, "wifi", 0.0});
+    topo.links.push_back({staId, apId, "wifi", std::nullopt});
   }
 
   for (int j = 0; j < cfg.desktops; ++j) {
     std::string deskId = "desk" + std::to_string(j + 1);
     topo.clients.Add(deskNodes.Get(j));
     topo.clientIds.push_back(deskId);
-    topo.nodes.push_back({deskId, "desktop", deskX[j], deskY[j], deskIps[j], ""});
+    topo.nodes.push_back({deskId, "desk", deskX[j], deskY[j], deskIps[j], std::nullopt});
   }
 
   for (size_t k = 0; k < cfg.aps.size(); ++k) {
     topo.nodes.push_back(
-        {cfg.aps[k].id, "ap", cfg.aps[k].x, cfg.aps[k].y, apIps[k], ""});
+        {cfg.aps[k].id, "ap", cfg.aps[k].x, cfg.aps[k].y, apIps[k], std::nullopt});
   }
 
-  topo.nodes.push_back({"router", "router", 10.0, 0.2, routerWanIp, ""});
-  topo.nodes.push_back({"server", "server", 22.0, 5.0, serverWanIp, ""});
+  topo.nodes.push_back({"router", "router", 10.0, 0.2, routerWanIp, std::nullopt});
+  topo.nodes.push_back({"server", "server", 20.0, 5.0, serverWanIp, std::nullopt});
 
   return topo;
 }
