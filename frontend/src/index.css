@@ -1,0 +1,49 @@
+/* Style chung cho cả web. Đổi màu ở :root là đổi toàn bộ. */
+:root {
+  --navy: #0b1f4d;        /* xanh đậm: thanh trên cùng, chữ tiêu đề */
+  --navy-light: #1e3a7a;  /* xanh đậm nhạt hơn */
+  --sky: #eef2f9;         /* xanh nhạt: nền trang */
+  --sky-border: #d9e1ef;  /* viền thẻ */
+  --white: #ffffff;
+  --text: #1b2540;
+  --muted: #5b6785;
+  --radius: 16px;
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--text);
+  background: var(--sky);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+h1, h2, h3 { color: var(--navy); margin: 0 0 12px; }
+
+.container { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+
+/* Thanh trên cùng màu xanh đậm */
+.app-header { background: var(--navy); color: var(--white); padding: 24px 0 20px; }
+.app-title { color: var(--white); font-size: 30px; font-weight: 700; margin: 0; }
+.app-subtitle { color: #c3cde3; margin: 6px 0 16px; }
+.app-nav { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Nút menu dạng viên thuốc: thường viền trắng, đang chọn nền trắng */
+.nav-pill {
+  padding: 8px 20px;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  color: var(--white);
+  text-decoration: none;
+  font-weight: 600;
+}
+.nav-pill:hover { border-color: var(--white); }
+.nav-pill.active { background: var(--white); color: var(--navy); border-color: var(--white); }
+
+.app-main { padding-top: 24px; padding-bottom: 40px; }
+
+/* Thẻ trắng bo góc, dùng cho mọi khối nội dung */
+.card {
+  background: var(--white);
+  border: 1px solid var(--sky-border);
+  border-radius: var(--radius);
+  padding: 24px;
+}
+.muted { color: var(--muted); }
