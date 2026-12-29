@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0",
+  "simulator": "fake",
+  "run_info": {
+    "run_id": "mock0001",
+    "option": "A",
+    "load": "high",
+    "seed": 1,
+    "run": 1,
+    "duration_s": 30,
+    "wall_time_s": 41.2
+  },
+  "topology": {
+    "nodes": [
+      { "id": "ap1", "type": "ap", "x": 2, "y": 2, "ip": "10.1.1.1" },
+      { "id": "ap2", "type": "ap", "x": 18, "y": 2, "ip": "10.1.1.2" },
+      { "id": "sta1", "type": "sta", "x": 5.3, "y": 7.1, "ip": "10.1.1.10", "ap": "ap1" },
+      { "id": "sta2", "type": "sta", "x": 3.0, "y": 4.5, "ip": "10.1.1.11", "ap": "ap1" },
+      { "id": "sta3", "type": "sta", "x": 15.2, "y": 6.0, "ip": "10.1.1.12", "ap": "ap2" },
+      { "id": "desk1", "type": "desk", "ip": "10.1.2.10" },
+      { "id": "switch", "type": "switch" },
+      { "id": "router", "type": "router", "ip": "10.2.1.2" },
+      { "id": "server", "type": "server", "ip": "10.2.1.1" }
+    ],
+    "links": [
+      { "from": "sta1", "to": "ap1", "kind": "wifi" },
+      { "from": "sta2", "to": "ap1", "kind": "wifi" },
+      { "from": "sta3", "to": "ap2", "kind": "wifi" },
+      { "from": "ap1", "to": "switch", "kind": "wired", "mbps": 1000 },
+      { "from": "ap2", "to": "switch", "kind": "wired", "mbps": 1000 },
+      { "from": "desk1", "to": "switch", "kind": "wired", "mbps": 1000 },
+      { "from": "switch", "to": "router", "kind": "wired", "mbps": 1000 },
+      { "from": "router", "to": "server", "kind": "bottleneck", "mbps": 50 }
+    ]
+  },
+  "summary": {
+    "flows": 5,
+    "total_throughput_mbps": 3.72,
+    "mean_delay_ms": 46.9,
+    "mean_jitter_ms": 4.4,
+    "loss_pct": 4.96,
+    "pdr_pct": 95.04
+  },
+  "by_profile": {
+    "web": { "flows": 3, "throughput_mbps": 0.6, "mean_delay_ms": 21.6, "loss_pct": 16.22 },
+    "file": { "flows": 2, "throughput_mbps": 3.12, "mean_delay_ms": 56.2, "loss_pct": 2.35 }
+  },
+  "flows": [
+    { "flow_id": 1, "src": "10.1.1.10", "dst": "10.2.1.1", "protocol": "TCP",
+      "profile": "file", "node": "sta1",
+      "tx_packets": 4200, "rx_packets": 4110, "tx_bytes": 6006000, "rx_bytes": 5877300,
+      "throughput_mbps": 1.62, "mean_delay_ms": 54.1, "mean_jitter_ms": 5.0, "loss_pct": 2.14 },
+    { "flow_id": 2, "src": "10.1.1.11", "dst": "10.2.1.1", "protocol": "TCP",
+      "profile": "file", "node": "sta2",
+      "tx_packets": 3900, "rx_packets": 3800, "tx_bytes": 5577000, "rx_bytes": 5434000,
+      "throughput_mbps": 1.5, "mean_delay_ms": 58.3, "mean_jitter_ms": 5.6, "loss_pct": 2.56 },
+    { "flow_id": 3, "src": "10.1.1.12", "dst": "10.2.1.1", "protocol": "TCP",
+      "profile": "web", "node": "sta3",
+      "tx_packets": 820, "rx_packets": 815, "tx_bytes": 1172600, "rx_bytes": 1165450,
+      "throughput_mbps": 0.31, "mean_delay_ms": 30.2, "mean_jitter_ms": 3.1, "loss_pct": 0.61 },
+    { "flow_id": 4, "src": "10.1.2.10", "dst": "10.2.1.1", "protocol": "TCP",
+      "profile": "web", "node": "desk1",
+      "tx_packets": 760, "rx_packets": 760, "tx_bytes": 1086800, "rx_bytes": 1086800,
+      "throughput_mbps": 0.29, "mean_delay_ms": 12.4, "mean_jitter_ms": 1.2, "loss_pct": 0 },
+    { "flow_id": 5, "src": "10.1.1.11", "dst": "10.2.1.1", "protocol": "UDP",
+      "profile": "web", "node": "sta2",
+      "tx_packets": 300, "rx_packets": 0, "tx_bytes": 30000, "rx_bytes": 0,
+      "throughput_mbps": 0, "mean_delay_ms": null, "mean_jitter_ms": null, "loss_pct": 100 }
+  ],
+  "raw_files": ["flowmon.xml", "log.txt"]
+}
