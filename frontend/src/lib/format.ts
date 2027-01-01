@@ -30,3 +30,21 @@ export function formatVnd(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
   return v.toLocaleString('vi-VN') + ' đ'
 }
+
+/** ISO time -> "14:36:12" */
+export function formatClock(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString('vi-VN')
+}
+
+/** ISO time -> "2 phút trước" */
+export function timeAgo(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return ''
+  const s = Math.round((now - new Date(iso).getTime()) / 1000)
+  if (Number.isNaN(s)) return ''
+  if (s < 60) return 'vừa xong'
+  if (s < 3600) return `${Math.floor(s / 60)} phút trước`
+  if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`
+  return `${Math.floor(s / 86400)} ngày trước`
+}

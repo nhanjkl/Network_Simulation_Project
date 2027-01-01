@@ -1,156 +1,185 @@
 // F3: chạy và theo dõi mô phỏng.
-import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { getRun, listRuns } from '../api/client'
-import type { RunSummary } from '../types'
-import { LOAD_LABEL, STATE_LABEL, formatTime } from '../lib/format'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { createRun, getConfig, getRun, listRuns } from '../api/client'
+import type { Load, RunSummary } from '../types'
+import { LOADS, OPTIONS, sampleConfig } from '../lib/scenarios'
+import { buildCell } from '../components/runs/shared'
+import ReadinessCard from '../components/runs/ReadinessCard'
+import ExperimentMatrix from '../components/runs/ExperimentMatrix'
+import ActivityPanels from '../components/runs/ActivityPanels'
+import RunTable from '../components/runs/RunTable'
 
-const POLL_MS = 2000 // có lần chạy chưa xong thì hỏi lại mỗi 2 giây
+const POLL_MS = 2000
+const TARGET_KEY = 'netsim.runsPerCell'
+const TARGET_CHOICES = [3, 5, 10]
+
+function loadTarget(): number {
+  try {
+    const v = Number(localStorage.getItem(TARGET_KEY))
+    return TARGET_CHOICES.includes(v) ? v : 3
+  } catch {
+    return 3
+  }
+}
 
 export default function RunsPage() {
-  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const tableView = params.get('view') === 'table'
+
   const [runs, setRuns] = useState<RunSummary[]>([])
-  const [errors, setErrors] = useState<Record<string, string>>({}) // run_id -> thông báo lỗi
   const [loading, setLoading] = useState(true)
   const [apiError, setApiError] = useState<string | null>(null)
-  const [optionFilter, setOptionFilter] = useState('all')
-  const [loadFilter, setLoadFilter] = useState('all')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [finishedAt, setFinishedAt] = useState<Record<string, string | null>>({})
+  const [target, setTarget] = useState(loadTarget)
+  const [busyLoad, setBusyLoad] = useState<Load | null>(null)
+  const [rerunning, setRerunning] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const known = useRef<Set<string>>(new Set()) // lần chạy đã lấy chi tiết (lỗi, giờ xong)
 
   const load = useCallback(async () => {
     try {
       const list = await listRuns()
+      list.sort((a, b) => b.created_at.localeCompare(a.created_at))
       setRuns(list)
       setApiError(null)
-
-      // GET /api/runs không có thông báo lỗi, nên hỏi riêng từng lần chạy bị lỗi
-      const missing = list.filter((r) => r.state === 'error' && !(r.run_id in errors))
-      if (missing.length > 0) {
-        const details = await Promise.all(missing.map((r) => getRun(r.run_id).catch(() => null)))
-        setErrors((old) => {
-          const next = { ...old }
-          details.forEach((d, i) => {
-            next[missing[i].run_id] = d?.error ?? 'Không rõ lỗi'
-          })
-          return next
-        })
+      // GET /api/runs không có thông báo lỗi và giờ xong: hỏi riêng các lần chạy vừa kết thúc
+      const need = list.filter((r) => (r.state === 'done' || r.state === 'error') && !known.current.has(r.run_id)).slice(0, 20)
+      if (need.length) {
+        need.forEach((r) => known.current.add(r.run_id))
+        const details = await Promise.all(need.map((r) => getRun(r.run_id).catch(() => null)))
+        setErrors((old) => ({ ...old, ...Object.fromEntries(details.filter((d) => d?.error).map((d) => [d!.run_id, d!.error!])) }))
+        setFinishedAt((old) => ({ ...old, ...Object.fromEntries(details.filter(Boolean).map((d) => [d!.run_id, d!.finished_at])) }))
       }
     } catch (e) {
       setApiError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [errors])
-
-  // Tải lần đầu
-  useEffect(() => {
-    load()
   }, [])
 
-  // Tự cập nhật khi còn lần chạy đang chờ/đang chạy; xong hết thì dừng
-  const hasActive = runs.some((r) => r.state === 'queued' || r.state === 'running')
   useEffect(() => {
-    if (!hasActive) return
-    const timer = setInterval(load, POLL_MS)
-    return () => clearInterval(timer)
-  }, [hasActive, load])
+    load()
+  }, [load])
 
-  const options = [...new Set(runs.map((r) => r.option))].sort()
-  const shown = runs.filter(
-    (r) => (optionFilter === 'all' || r.option === optionFilter) && (loadFilter === 'all' || r.load === loadFilter),
-  )
+  const active = runs.some((r) => r.state === 'queued' || r.state === 'running')
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(load, POLL_MS)
+    return () => clearInterval(t)
+  }, [active, load])
+
+  const changeTarget = (n: number) => {
+    setTarget(n)
+    try {
+      localStorage.setItem(TARGET_KEY, String(n))
+    } catch {
+      /* không lưu được thì thôi */
+    }
+  }
+
+  const rows = OPTIONS.map((o) => ({ option: o, low: buildCell(runs, o, 'low'), high: buildCell(runs, o, 'high') }))
+
+  /** Tạo các lần chạy còn thiếu của một mức tải (không tính lần lỗi) */
+  const runMissing = async (ld: Load) => {
+    const plan = rows.map((r) => {
+      const c = r[ld === 'low' ? 'low' : 'high']
+      const alive = c.runs.length - c.error
+      return { option: r.option, count: Math.max(0, target - alive), start: c.runs.length }
+    }).filter((p) => p.count > 0)
+    const total = plan.reduce((s, p) => s + p.count, 0)
+    if (!total) {
+      setNotice('Không còn lần chạy nào cần tạo: các lần chạy còn lại đang chờ hoặc đang chạy.')
+      return
+    }
+    const desc = plan.map((p) => `${p.option}: ${p.count}`).join(', ')
+    if (!window.confirm(`Tạo ${total} lần chạy ${ld === 'low' ? 'tải thấp' : 'tải cao'} (${desc})?`)) return
+    setBusyLoad(ld)
+    try {
+      for (const p of plan) {
+        for (let i = 1; i <= p.count; i++) await createRun(sampleConfig(p.option, ld, p.start + i))
+      }
+      setNotice(`Đã tạo ${total} lần chạy. Trang sẽ tự cập nhật khi chúng chạy xong.`)
+      await load()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusyLoad(null)
+    }
+  }
+
+  const rerun = async (id: string) => {
+    setRerunning(id)
+    try {
+      await createRun(await getConfig(id))
+      await load()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e))
+    } finally {
+      setRerunning(null)
+    }
+  }
+
+  const showMatrix = () => {
+    setParams({}, { replace: true })
+  }
 
   return (
-    <div className="card">
-      <div className="card-head">
+    <div className="runs-page">
+      <div className="page-head">
         <div>
-          <h2>Danh sách lần chạy</h2>
-          <p className="muted">
-            {hasActive
-              ? 'Đang có lần chạy chưa xong, trang tự cập nhật mỗi 2 giây.'
-              : 'Bấm vào một lần chạy đã xong để xem kết quả.'}
+          <h1 className="page-title">{tableView ? 'Tất cả lần chạy' : 'Tiến độ thí nghiệm'}</h1>
+          <p className="page-sub">
+            {tableView
+              ? 'Bấm vào lần chạy đã xong để xem kết quả.'
+              : `3 phương án × 2 mức tải × ${target} lần chạy = ${6 * target} lần chạy. Bấm vào một ô để xem từng lần chạy.`}
           </p>
         </div>
-        <button className="btn" onClick={load}>Làm mới</button>
+        <div className="page-actions">
+          {active && <span className="live-pill"><i />Tự cập nhật mỗi 2 giây</span>}
+          {tableView ? (
+            <button className="btn btn-ghost" onClick={showMatrix}>← Về tiến độ thí nghiệm</button>
+          ) : (
+            <label className="target-select">
+              Số lần chạy mỗi ô
+              <select value={target} onChange={(e) => changeTarget(Number(e.target.value))}>
+                {TARGET_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          )}
+          <Link className="btn btn-primary" to="/scenario">+ Tạo lần chạy mới</Link>
+        </div>
       </div>
 
-      {apiError && (
-        <div className="alert alert-error">
-          <strong>Không tải được danh sách.</strong> {apiError}
-        </div>
-      )}
-
-      {runs.length > 0 && (
-        <div className="filters">
-          <label>
-            Phương án
-            <select value={optionFilter} onChange={(e) => setOptionFilter(e.target.value)}>
-              <option value="all">Tất cả</option>
-              {options.map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Mức tải
-            <select value={loadFilter} onChange={(e) => setLoadFilter(e.target.value)}>
-              <option value="all">Tất cả</option>
-              <option value="low">Thấp</option>
-              <option value="high">Cao</option>
-            </select>
-          </label>
-          <span className="muted">{shown.length} / {runs.length} lần chạy</span>
+      {apiError && <div className="alert alert-error"><strong>Không tải được danh sách.</strong> {apiError}</div>}
+      {notice && (
+        <div className="alert alert-info">
+          {notice} <button className="link-btn" onClick={() => setNotice(null)}>Đóng</button>
         </div>
       )}
 
       {loading ? (
-        <p className="muted">Đang tải…</p>
-      ) : runs.length === 0 && !apiError ? (
-        <p className="muted">Chưa có lần chạy nào. Vào trang Cấu hình để tạo lần chạy đầu tiên.</p>
+        <div className="card"><p className="muted">Đang tải…</p></div>
+      ) : tableView ? (
+        <RunTable runs={runs} errors={errors} />
       ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Tên kịch bản</th>
-                <th>Phương án</th>
-                <th>Mức tải</th>
-                <th>Thời gian tạo</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted">Không có lần chạy nào khớp bộ lọc.</td>
-                </tr>
-              )}
-              {shown.map((r) => {
-                const clickable = r.state === 'done'
-                return (
-                  <tr
-                    key={r.run_id}
-                    className={clickable ? 'row-link' : undefined}
-                    onClick={clickable ? () => navigate(`/runs/${r.run_id}`) : undefined}
-                    title={clickable ? 'Xem kết quả' : undefined}
-                  >
-                    <td>
-                      {r.scenario_name}
-                      {r.state === 'error' && (
-                        <div className="row-error">{errors[r.run_id] ?? 'Đang lấy thông báo lỗi…'}</div>
-                      )}
-                    </td>
-                    <td>{r.option}</td>
-                    <td>{LOAD_LABEL[r.load] ?? r.load}</td>
-                    <td>{formatTime(r.created_at)}</td>
-                    <td>
-                      <span className={`badge badge-${r.state}`}>{STATE_LABEL[r.state] ?? r.state}</span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="ready-row">
+            {LOADS.map((ld) => (
+              <ReadinessCard
+                key={ld}
+                load={ld}
+                cells={rows.map((r) => (ld === 'low' ? r.low : r.high))}
+                target={target}
+                busy={busyLoad === ld}
+                onRunMissing={() => runMissing(ld)}
+              />
+            ))}
+          </div>
+          <ExperimentMatrix rows={rows} target={target} />
+          <ActivityPanels runs={runs} errors={errors} finishedAt={finishedAt} onRerun={rerun} rerunning={rerunning} />
+        </>
       )}
     </div>
   )
