@@ -2,7 +2,6 @@
 #include "topology.h"
 
 #include "ns3/core-module.h"
-#include "ns3/csma-module.h"
 #include "ns3/internet-module.h"
 #include "ns3/mobility-module.h"
 #include "ns3/network-module.h"
@@ -10,6 +9,7 @@
 #include "ns3/traffic-control-module.h"
 #include "ns3/wifi-module.h"
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <sstream>
@@ -198,12 +198,15 @@ Topology BuildTopology(const ::Config& cfg) {
     }
   }
 
-  // 5. Wired CSMA uplinks from each AP to the office router (10.2.<k+1>.0/24)
-  ns3::CsmaHelper lanCsma;
-  lanCsma.SetChannelAttribute(
-      "DataRate", ns3::StringValue(std::to_string(cfg.lanMbps) + "Mbps"));
-  lanCsma.SetChannelAttribute(
-      "Delay", ns3::StringValue(std::to_string(cfg.lanDelayMs) + "ms"));
+  // 5. Full-duplex Point-to-Point wired uplinks from each AP to router (10.2.<k+1>.0/30)
+  // Avoids ns-3 CSMA holding the shared channel busy for lan_delay_ms per frame.
+  ns3::PointToPointHelper lanP2p;
+  lanP2p.SetDeviceAttribute(
+      "DataRate",
+      ns3::DataRateValue(
+          ns3::DataRate(static_cast<uint64_t>(std::llround(static_cast<double>(cfg.lanMbps) * 1e6)))));
+  lanP2p.SetChannelAttribute(
+      "Delay", ns3::TimeValue(ns3::Seconds(static_cast<double>(cfg.lanDelayMs) / 1000.0)));
 
   std::vector<ns3::Ipv4Address> routerUplinkAddrs(cfg.aps.size());
   std::vector<uint32_t> routerUplinkIfIndices(cfg.aps.size(), 1);
@@ -212,9 +215,9 @@ Topology BuildTopology(const ::Config& cfg) {
 
   for (size_t k = 0; k < cfg.aps.size(); ++k) {
     ns3::NodeContainer uplinkNodes(routerNode.Get(0), apNodes.Get(k));
-    ns3::NetDeviceContainer uplinkDevs = lanCsma.Install(uplinkNodes);
+    ns3::NetDeviceContainer uplinkDevs = lanP2p.Install(uplinkNodes);
     std::string base = "10.2." + std::to_string(k + 1) + ".0";
-    ipv4.SetBase(base.c_str(), "255.255.255.0");
+    ipv4.SetBase(base.c_str(), "255.255.255.252");
     ns3::Ipv4InterfaceContainer uplinkIfs = ipv4.Assign(uplinkDevs);
 
     routerUplinkAddrs[k] = uplinkIfs.GetAddress(0);
@@ -225,26 +228,24 @@ Topology BuildTopology(const ::Config& cfg) {
     topo.links.push_back({cfg.aps[k].id, "router", "wired", cfg.lanMbps});
   }
 
-  // 6. Wired CSMA LAN for desktop PCs (10.3.1.0/24)
+  // 6. Dedicated Point-to-Point wired links for desktop PCs (10.3.<j+1>.0/30)
   std::vector<std::string> deskIps(cfg.desktops);
-  ns3::Ipv4Address routerDeskAddr;
+  std::vector<ns3::Ipv4Address> routerDeskAddrs(cfg.desktops);
   std::vector<uint32_t> deskIfIndices(cfg.desktops, 1);
 
   if (cfg.desktops > 0) {
-    ns3::NodeContainer deskLanNodes;
-    deskLanNodes.Add(routerNode.Get(0));
-    deskLanNodes.Add(deskNodes);
-
-    ns3::NetDeviceContainer deskLanDevs = lanCsma.Install(deskLanNodes);
-    ipv4.SetBase("10.3.1.0", "255.255.255.0");
-    ns3::Ipv4InterfaceContainer deskIfs = ipv4.Assign(deskLanDevs);
-
-    routerDeskAddr = deskIfs.GetAddress(0);
     for (int j = 0; j < cfg.desktops; ++j) {
+      ns3::NodeContainer deskLinkNodes(routerNode.Get(0), deskNodes.Get(j));
+      ns3::NetDeviceContainer deskLinkDevs = lanP2p.Install(deskLinkNodes);
+      std::string base = "10.3." + std::to_string(j + 1) + ".0";
+      ipv4.SetBase(base.c_str(), "255.255.255.252");
+      ns3::Ipv4InterfaceContainer deskIfs = ipv4.Assign(deskLinkDevs);
+
+      routerDeskAddrs[j] = deskIfs.GetAddress(0);
+      deskIps[j] = Ipv4ToString(deskIfs.GetAddress(1));
+      deskIfIndices[j] = deskIfs.Get(1).second;
+
       std::string deskId = "desk" + std::to_string(j + 1);
-      uint32_t idx = static_cast<uint32_t>(j + 1);
-      deskIps[j] = Ipv4ToString(deskIfs.GetAddress(idx));
-      deskIfIndices[j] = deskIfs.Get(idx).second;
       topo.links.push_back({deskId, "router", "wired", cfg.lanMbps});
     }
   }
@@ -252,9 +253,11 @@ Topology BuildTopology(const ::Config& cfg) {
   // 7. Bottleneck Point-to-Point WAN link between router and server (10.10.1.0/30)
   ns3::PointToPointHelper p2p;
   p2p.SetDeviceAttribute(
-      "DataRate", ns3::StringValue(std::to_string(cfg.bnMbps) + "Mbps"));
+      "DataRate",
+      ns3::DataRateValue(
+          ns3::DataRate(static_cast<uint64_t>(std::llround(static_cast<double>(cfg.bnMbps) * 1e6)))));
   p2p.SetChannelAttribute(
-      "Delay", ns3::StringValue(std::to_string(cfg.bnDelayMs) + "ms"));
+      "Delay", ns3::TimeValue(ns3::Seconds(static_cast<double>(cfg.bnDelayMs) / 1000.0)));
   p2p.SetQueue("ns3::DropTailQueue<Packet>",
                "MaxSize", ns3::StringValue(std::to_string(cfg.bnQueuePackets) + "p"));
 
@@ -274,7 +277,7 @@ Topology BuildTopology(const ::Config& cfg) {
 
   topo.links.push_back({"router", "server", "bottleneck", cfg.bnMbps});
 
-  // 8. Configure static IPv4 routing across Wi-Fi cells, wired uplinks, and bottleneck
+  // 8. Configure static IPv4 routing across Wi-Fi cells, wired links, and bottleneck
   ns3::Ipv4StaticRoutingHelper staticRouting;
 
   ns3::Ptr<ns3::Ipv4StaticRouting> routerStatic =
@@ -304,7 +307,7 @@ Topology BuildTopology(const ::Config& cfg) {
     for (int j = 0; j < cfg.desktops; ++j) {
       ns3::Ptr<ns3::Ipv4StaticRouting> deskStatic =
           staticRouting.GetStaticRouting(deskNodes.Get(j)->GetObject<ns3::Ipv4>());
-      deskStatic->SetDefaultRoute(routerDeskAddr, deskIfIndices[j]);
+      deskStatic->SetDefaultRoute(routerDeskAddrs[j], deskIfIndices[j]);
     }
   }
 
