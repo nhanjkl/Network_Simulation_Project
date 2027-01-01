@@ -1,6 +1,7 @@
 // Gọi API backend. Mọi trang (của Hân và Nhân) đều gọi backend qua file này.
 // Đường dẫn theo mục 4.4 file tổng quan.
 import type {
+  Config,
   Positions,
   Result,
   RunStatus,
@@ -58,7 +59,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** POST /api/runs: gửi config, nhận run_id */
-export function createRun(config: unknown): Promise<{ run_id: string }> {
+export function createRun(config: Config): Promise<{ run_id: string }> {
   return request('/api/runs', { method: 'POST', body: JSON.stringify(config) })
 }
 
@@ -77,8 +78,8 @@ export function getResult(id: string): Promise<Result> {
   return request(`/api/runs/${encodeURIComponent(id)}/result`)
 }
 
-/** GET /api/runs/{id}/config: config.json đã lưu (đổi unknown thành Config khi Nhân thêm kiểu) */
-export function getConfig(id: string): Promise<unknown> {
+/** GET /api/runs/{id}/config: config.json đã lưu */
+export function getConfig(id: string): Promise<Config> {
   return request(`/api/runs/${encodeURIComponent(id)}/config`)
 }
 

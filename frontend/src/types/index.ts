@@ -135,4 +135,28 @@ export interface Result {
   raw_files?: string[]
 }
 
-// ===================== config.json (Nhân thêm kiểu Config ở dưới) =====================
+// ===================== config.json (mục 4.1, schemas/experiment.schema.json) =====================
+
+export interface ApConfig {
+  id: string
+  /** P1–P5 */
+  position: string
+  /** 36 | 40 | 44 | 48 */
+  channel: number
+}
+
+export interface Config {
+  schema_version: '1.0'
+  scenario_name: string
+  option: string
+  office: { width_m: number; depth_m: number }
+  aps: ApConfig[]
+  wired: { desktops: number; lan_mbps: number; lan_delay_ms: number }
+  bottleneck: { bandwidth_mbps: number; delay_ms: number; queue_packets: number }
+  traffic: {
+    load: Load
+    wifi_users: number
+    profiles: { type: Profile; sessions: number }[]
+  }
+  sim: { duration_s: number; warmup_s: number; seed: number; run: number }
+}
