@@ -12,7 +12,7 @@ export interface Threshold {
 
 export const DEFAULT_THRESHOLDS: Threshold[] = [
   { key: 'throughput', label: 'Throughput tổng', unit: 'Mbps', kind: 'min', value: 60 },
-  { key: 'delay', label: 'Độ trễ trung bình', unit: 'ms', kind: 'max', value: 30 },
+  { key: 'delay', label: 'Độ trễ trung bình', unit: 'ms', kind: 'max', value: 45 },
   { key: 'loss', label: 'Mất gói', unit: '%', kind: 'max', value: 5 },
   { key: 'cost', label: 'Chi phí 12 tháng', unit: 'triệu đ', kind: 'max', value: 20 },
 ]
