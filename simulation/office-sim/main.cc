@@ -1,8 +1,8 @@
 // Điểm vào: đọc đường dẫn cấu hình và đầu ra, điều phối mô phỏng.
 #include "config.h"
 #include "topology.h"
-// #include "traffic.h"   // TODO Trí
-// #include "results.h"   // TODO Trí
+#include "results.h"
+#include "traffic.h"
 
 #include "ns3/core-module.h"
 #include <chrono>
@@ -31,8 +31,9 @@ int main(int argc, char* argv[]) {
 
     Topology topo = BuildTopology(cfg);
 
-    // TODO Trí: auto tags = InstallTraffic(cfg, topo);
-    // TODO Trí: ns3::FlowMonitorHelper flowmonHelper; ns3::Ptr<ns3::FlowMonitor> monitor = flowmonHelper.InstallAll();
+    auto tags = InstallTraffic(cfg, topo);
+    ns3::FlowMonitorHelper flowmonHelper;
+    ns3::Ptr<ns3::FlowMonitor> monitor = flowmonHelper.InstallAll();
 
     auto startTime = std::chrono::steady_clock::now();
     ns3::Simulator::Stop(ns3::Seconds(cfg.durationS));
@@ -41,8 +42,7 @@ int main(int argc, char* argv[]) {
 
     double wallTimeS = std::chrono::duration<double>(endTime - startTime).count();
 
-    // TODO Trí: WriteResults(cfg, topo, monitor, flowmonHelper, tags, outPath, wallTimeS);
-    (void)wallTimeS;
+    WriteResults(cfg, topo, monitor, flowmonHelper, tags, outPath, wallTimeS);
 
     ns3::Simulator::Destroy();
     return 0;
