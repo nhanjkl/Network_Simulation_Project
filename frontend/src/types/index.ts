@@ -39,6 +39,34 @@ export interface ValidationErrorItem {
   type: string
 }
 
+/**
+ * GET /api/scenarios: mục lục kịch bản mẫu trong scenarios/office-basic/.
+ * `name` là tên file không có đuôi (ví dụ "a-baseline"), dùng để gọi GET /api/scenarios/{name}.
+ */
+export interface ScenarioList {
+  variants: { name: string; option: string }[]
+  loads: Config['traffic'][]
+}
+
+/** GET /api/meta/profiles: nội dung scenarios/traffic-profiles.json */
+export interface TrafficProfiles {
+  app_stop_before_end_s: number
+  profiles: {
+    web: {
+      transport: string
+      packet_size_bytes: number
+      data_rate_mbps: number
+      on_time: { distribution: string; mean_s: number }
+      off_time: { distribution: string; mean_s: number }
+    }
+    file: {
+      transport: string
+      bytes_per_session: number
+      start_spread_s: number
+    }
+  }
+}
+
 // ===================== result.json (schemas/result.schema.json) =====================
 
 export type Profile = 'web' | 'file'

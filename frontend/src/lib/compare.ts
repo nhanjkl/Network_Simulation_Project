@@ -2,7 +2,7 @@
 // Mỗi phương án (ở một mức tải) có n lần chạy xong -> tính trung bình ± độ lệch chuẩn.
 import type { Config, Result } from '../types'
 import type { Threshold } from './thresholds'
-import { passes } from './thresholds'
+import { constraintsOf, passes, pdrOf } from './thresholds'
 import { costOf } from './office'
 import { formatNum } from './format'
 
@@ -45,8 +45,9 @@ export function aggregate(option: string, results: Result[], config: Config | nu
     bandwidth: config ? config.bottleneck.bandwidth_mbps : null,
     metrics: {
       throughput: statOf(results.map((r) => r.summary.total_throughput_mbps)),
-      delay: statOf(results.map((r) => r.summary.mean_delay_ms)),
-      loss: statOf(results.map((r) => r.summary.loss_pct)),
+      // Ràng buộc D3 chỉ xét lưu lượng web, không gộp với file
+      delay: statOf(results.map((r) => r.by_profile.web.mean_delay_ms)),
+      pdr: statOf(results.map((r) => pdrOf(r.by_profile.web))),
       // Chi phí không đổi giữa các lần chạy nên sd = 0
       cost: cost === null ? null : { mean: cost / 1_000_000, sd: 0, n: 1 },
     },
@@ -81,7 +82,7 @@ export function bestOf(aggs: OptionAgg[], t: Threshold): string | null {
 
 export interface Recommendation {
   option: string
-  /** true = đạt cả 4 ngưỡng; false = chưa có ai đạt hết, đây chỉ là phương án đạt nhiều nhất */
+  /** true = đạt mọi ràng buộc; false = chưa có ai đạt hết, đây là phương án vi phạm ít nhất */
   full: boolean
   /** lý do, câu đầy đủ để hiện dưới bảng */
   why: string
@@ -90,33 +91,49 @@ export interface Recommendation {
 const pct = (from: number, to: number) => ((to - from) / from) * 100
 const signed = (v: number) => `${v > 0 ? '+' : '−'}${formatNum(Math.abs(v), 0)} %`
 
+/** Tổng mức vượt ngưỡng, tính theo tỉ lệ với ngưỡng (PDR quy về mất gói). 0 = không vi phạm */
+function violation(a: OptionAgg, ts: Threshold[]): number {
+  return constraintsOf(ts).reduce((sum, t) => {
+    const v = a.metrics[t.key]?.mean
+    if (v === undefined) return Infinity
+    const over = t.kind === 'min' ? t.value - v : v - t.value
+    const base = t.key === 'pdr' ? 100 - t.value : t.value
+    return sum + Math.max(0, over) / Math.max(base, 0.1)
+  }, 0)
+}
+
 /**
- * Chọn phương án khuyến nghị:
- * 1. đạt nhiều ngưỡng nhất; 2. nếu bằng nhau thì rẻ hơn; 3. nếu vẫn bằng thì throughput cao hơn.
+ * Chọn phương án theo mục 6.2 của docs/01-requirements.md:
+ * 1. chỉ giữ phương án đạt mọi ràng buộc; 2. chọn cái rẻ nhất; 3. bằng giá thì throughput cao hơn;
+ * 4. không ai đạt thì chọn cái vi phạm ít nhất: ít ràng buộc bị vi phạm hơn, rồi tới tổng mức vượt ngưỡng nhỏ hơn.
  */
 export function recommend(aggs: OptionAgg[], ts: Threshold[]): Recommendation | null {
+  const limits = constraintsOf(ts)
+  if (limits.length === 0 || limits.some((t) => Number.isNaN(t.value))) return null
   const ready = aggs.filter((a) => a.runs > 0)
   if (ready.length < 2) return null
-  const total = ts.length
-  const sorted = [...ready].sort((x, y) => {
-    const d = passCount(y, ts) - passCount(x, ts)
-    if (d) return d
+  const total = limits.length
+  const fullOnes = ready.filter((a) => passCount(a, ts) === total)
+  const full = fullOnes.length > 0
+  const top = [...(full ? fullOnes : ready)].sort((x, y) => {
+    if (!full) {
+      const d = passCount(y, ts) - passCount(x, ts)
+      if (d) return d
+      const vx = violation(x, ts)
+      const vy = violation(y, ts)
+      if (vx !== vy) return vx - vy
+    }
     const cx = x.metrics.cost?.mean ?? Infinity
     const cy = y.metrics.cost?.mean ?? Infinity
     if (cx !== cy) return cx - cy
     return (y.metrics.throughput?.mean ?? 0) - (x.metrics.throughput?.mean ?? 0)
-  })
-  const top = sorted[0]
-  const topCount = passCount(top, ts)
-  if (topCount === 0) return null
-  const full = topCount === total
-  const fullOnes = ready.filter((a) => passCount(a, ts) === total)
+  })[0]
 
   // Vế 1: vì sao chọn
   let reason: string
-  if (full && fullOnes.length === 1) reason = `là phương án duy nhất đạt cả ${total} ngưỡng`
-  else if (full) reason = `đạt cả ${total} ngưỡng với chi phí thấp nhất trong ${fullOnes.length} phương án đạt`
-  else reason = `chưa phương án nào đạt cả ${total} ngưỡng; ${top.option} đạt nhiều nhất (${topCount}/${total})`
+  if (full && fullOnes.length === 1) reason = `là phương án duy nhất đạt cả ${total} ràng buộc`
+  else if (full) reason = `đạt cả ${total} ràng buộc với chi phí thấp nhất trong ${fullOnes.length} phương án đạt`
+  else reason = `${top.option} vi phạm ít nhất (đạt ${passCount(top, ts)}/${total} ràng buộc)`
 
   // Vế 2: so với phương án hiện trạng (A), nếu có
   const base = ready.find((a) => a.option === 'A' && a.option !== top.option)
@@ -130,7 +147,7 @@ export function recommend(aggs: OptionAgg[], ts: Threshold[]): Recommendation | 
     const bd = base.metrics.delay?.mean
     const td = top.metrics.delay?.mean
     if (bt && tt !== undefined) parts.push(`throughput ${signed(pct(bt, tt))}`)
-    if (bd && td !== undefined) parts.push(`độ trễ ${signed(pct(bd, td))}`)
+    if (bd && td !== undefined) parts.push(`độ trễ web ${signed(pct(bd, td))}`)
     if (bc !== undefined && tc !== undefined && parts.length) {
       const diff = tc - bc
       trade =

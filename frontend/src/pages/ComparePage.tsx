@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { Config, Load, Result, RunSummary } from '../types'
 import { getConfig, getResult, listRuns } from '../api/client'
 import type { Threshold } from '../lib/thresholds'
-import { DEFAULT_THRESHOLDS } from '../lib/thresholds'
+import { DEFAULT_THRESHOLDS, forLoad } from '../lib/thresholds'
 import type { OptionAgg } from '../lib/compare'
 import { aggregate, checks, findInsight, recommend } from '../lib/compare'
 import { LOADS, OPTIONS, OPTION_INFO } from '../lib/scenarios'
@@ -14,14 +14,15 @@ import ThresholdPanel from '../components/compare/ThresholdPanel'
 import CompareTable from '../components/compare/CompareTable'
 import CompareCharts from '../components/compare/CompareCharts'
 
-const THR_KEY = 'netsim.thresholds'
+// v2: bộ ngưỡng theo D3; không đọc số cũ (45 ms...) còn lưu trong trình duyệt
+const THR_KEY = 'netsim.thresholds.v2'
 const TARGET_KEY = 'netsim.runsPerCell'
 const BASE_OPTIONS: readonly string[] = OPTIONS
 
 function loadThresholds(): Threshold[] {
   try {
     const saved = JSON.parse(localStorage.getItem(THR_KEY) ?? '{}') as Record<string, number>
-    return DEFAULT_THRESHOLDS.map((t) => (typeof saved[t.key] === 'number' ? { ...t, value: saved[t.key] } : t))
+    return DEFAULT_THRESHOLDS.map((t) => (t.value !== null && typeof saved[t.key] === 'number' ? { ...t, value: saved[t.key] } : t))
   } catch {
     return DEFAULT_THRESHOLDS
   }
@@ -112,7 +113,9 @@ export default function ComparePage() {
       .filter((r): r is Result => !!r)
     return aggregate(o, rs, configs[`${o}-${load}`] ?? null)
   })
-  const reco = recommend(aggs, thresholds)
+  // Ràng buộc chỉ xét ở tải cao (mục 6.2)
+  const active = forLoad(thresholds, load)
+  const reco = recommend(aggs, active)
   const insight = findInsight(aggs)
   const counts = new Set(aggs.filter((a) => a.runs > 0).map((a) => a.runs))
   const hasFake = aggs.some((a) => a.hasFake)
@@ -139,7 +142,7 @@ export default function ComparePage() {
   }
 
   const downloadCsv = () => {
-    const blob = new Blob(['\uFEFF' + toCsv(aggs, thresholds, load)], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob(['\uFEFF' + toCsv(aggs, active, load)], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -181,7 +184,11 @@ export default function ComparePage() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      <ThresholdPanel thresholds={thresholds} onChange={setThreshold} onReset={resetThresholds} isDefault={isDefault} />
+      {load === 'high' ? (
+        <ThresholdPanel thresholds={thresholds} onChange={setThreshold} onReset={resetThresholds} isDefault={isDefault} />
+      ) : (
+        <p className="muted">Tiêu chí chọn phương án chỉ xét ở tải cao. Số liệu tải thấp dưới đây để tham khảo.</p>
+      )}
 
       {!error && !loadingData && !anyData ? (
         <div className="card empty-state">
@@ -197,7 +204,7 @@ export default function ComparePage() {
             ) : (
               <CompareTable
                 aggs={aggs}
-                thresholds={thresholds}
+                thresholds={active}
                 recommended={reco?.option ?? null}
                 fullMatch={reco?.full ?? false}
                 load={load}
@@ -206,13 +213,13 @@ export default function ComparePage() {
             )}
             {reco && (
               <p className="cmp-why">
-                <strong>{reco.full ? `Vì sao khuyến nghị ${reco.option}:` : 'Chưa có khuyến nghị:'}</strong> {reco.why}{' '}
+                <strong>{reco.full ? `Vì sao khuyến nghị ${reco.option}:` : 'Không phương án nào đạt đủ ràng buộc:'}</strong> {reco.why}{' '}
                 <span className="muted">Kết luận chỉ đúng trong phạm vi mô hình ns-3 và các giả định đã dùng.</span>
               </p>
             )}
           </section>
 
-          <CompareCharts aggs={aggs.filter((a) => a.runs > 0)} thresholds={thresholds} />
+          <CompareCharts aggs={aggs.filter((a) => a.runs > 0)} thresholds={active} />
 
           {insight && (
             <section className="cmp-insight" aria-label="Kết quả không hiển nhiên">

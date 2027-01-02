@@ -6,6 +6,8 @@ import type {
   Result,
   RunStatus,
   RunSummary,
+  ScenarioList,
+  TrafficProfiles,
   ValidationErrorItem,
 } from '../types'
 
@@ -86,4 +88,19 @@ export function getConfig(id: string): Promise<Config> {
 /** GET /api/meta/positions: tọa độ P1–P5 */
 export function getPositions(): Promise<Positions> {
   return request('/api/meta/positions')
+}
+
+/** GET /api/scenarios: danh sách kịch bản mẫu và các mức tải */
+export function listScenarios(): Promise<ScenarioList> {
+  return request('/api/scenarios')
+}
+
+/** GET /api/scenarios/{name}: config.json đầy đủ của một kịch bản mẫu */
+export function getScenario(name: string): Promise<Config> {
+  return request(`/api/scenarios/${encodeURIComponent(name)}`)
+}
+
+/** GET /api/meta/profiles: giả định của từng loại lưu lượng */
+export function getProfiles(): Promise<TrafficProfiles> {
+  return request('/api/meta/profiles')
 }
