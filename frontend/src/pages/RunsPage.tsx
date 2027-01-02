@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { createRun, getConfig, getRun, listRuns } from '../api/client'
 import type { Load, RunSummary } from '../types'
-import { LOADS, OPTIONS, sampleConfig } from '../lib/scenarios'
+import { LOADS, OPTIONS, loadSamples, sampleConfig } from '../lib/scenarios'
 import { buildCell } from '../components/runs/shared'
 import ReadinessCard from '../components/runs/ReadinessCard'
 import ExperimentMatrix from '../components/runs/ExperimentMatrix'
@@ -97,8 +97,9 @@ export default function RunsPage() {
     if (!window.confirm(`Tạo ${total} lần chạy ${ld === 'low' ? 'tải thấp' : 'tải cao'} (${desc})?`)) return
     setBusyLoad(ld)
     try {
+      const samples = await loadSamples()
       for (const p of plan) {
-        for (let i = 1; i <= p.count; i++) await createRun(sampleConfig(p.option, ld, p.start + i))
+        for (let i = 1; i <= p.count; i++) await createRun(sampleConfig(samples, p.option, ld, p.start + i))
       }
       setNotice(`Đã tạo ${total} lần chạy. Trang sẽ tự cập nhật khi chúng chạy xong.`)
       await load()

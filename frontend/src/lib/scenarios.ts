@@ -1,6 +1,7 @@
 // Ba phương án mẫu và hai mức tải (scenarios/office-basic/variants + loads).
-// Dùng để: đặt tên hàng trong ma trận, và tạo nhanh các lần chạy còn thiếu.
+// Cấu hình lấy từ backend (backend đọc thư mục scenarios/), không ghi cứng số liệu ở đây.
 import type { Config, Load } from '../types'
+import { getScenario, listScenarios } from '../api/client'
 
 export const OPTIONS = ['A', 'B', 'C'] as const
 export const LOADS: Load[] = ['low', 'high']
@@ -11,28 +12,38 @@ export const OPTION_INFO: Record<string, { name: string; sub: string }> = {
   C: { name: 'Nâng cấp băng thông', sub: '3 AP · 100 Mbps' },
 }
 
-const TRAFFIC: Record<Load, Config['traffic']> = {
-  low: { load: 'low', wifi_users: 26, profiles: [{ type: 'web', sessions: 15 }, { type: 'file', sessions: 3 }] },
-  high: { load: 'high', wifi_users: 26, profiles: [{ type: 'web', sessions: 20 }, { type: 'file', sessions: 10 }] },
+export interface Samples {
+  /** mã phương án -> config.json mẫu */
+  configs: Record<string, Config>
+  traffic: Record<Load, Config['traffic']>
 }
 
-const TWO_APS: Config['aps'] = [
-  { id: 'ap1', position: 'P1', channel: 36 },
-  { id: 'ap2', position: 'P2', channel: 44 },
-]
-const THREE_APS: Config['aps'] = [...TWO_APS, { id: 'ap3', position: 'P3', channel: 48 }]
+/** Tải 3 phương án mẫu và 2 mức tải. Báo lỗi nếu backend trả thiếu. */
+export async function loadSamples(): Promise<Samples> {
+  const list = await listScenarios()
+  const configs: Record<string, Config> = {}
+  await Promise.all(
+    OPTIONS.map(async (o) => {
+      const v = list.variants.find((x) => x.option === o)
+      if (!v) throw new Error(`Backend không có phương án mẫu ${o}`)
+      configs[o] = await getScenario(v.name)
+    }),
+  )
+  const trafficOf = (l: Load) => {
+    const t = list.loads.find((x) => x.load === l)
+    if (!t) throw new Error(`Backend không có mức tải mẫu "${l}"`)
+    return t
+  }
+  return { configs, traffic: { low: trafficOf('low'), high: trafficOf('high') } }
+}
 
 /** Cấu hình đầy đủ của một phương án mẫu ở một mức tải, lần chạy thứ `run` */
-export function sampleConfig(option: string, load: Load, run: number): Config {
+export function sampleConfig(samples: Samples, option: string, load: Load, run: number): Config {
+  const base = samples.configs[option]
   return {
-    schema_version: '1.0',
+    ...base,
     scenario_name: `Phuong an ${option} - ${load === 'low' ? 'tai thap' : 'tai cao'} - run ${run}`,
-    option,
-    office: { width_m: 20, depth_m: 10 },
-    aps: option === 'A' ? TWO_APS : THREE_APS,
-    wired: { desktops: 4, lan_mbps: 1000, lan_delay_ms: 0.5 },
-    bottleneck: { bandwidth_mbps: option === 'C' ? 100 : 50, delay_ms: 10, queue_packets: 100 },
-    traffic: TRAFFIC[load],
-    sim: { duration_s: 30, warmup_s: 2, seed: 1, run },
+    traffic: samples.traffic[load],
+    sim: { ...base.sim, run },
   }
 }

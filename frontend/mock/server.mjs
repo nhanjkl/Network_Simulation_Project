@@ -2,12 +2,19 @@
 // Làm đúng API mục 4.4 file tổng quan. Số liệu KHÔNG phải từ ns-3.
 // Chạy: npm run mock   (cổng 8000)
 import http from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const PORT = 8000
 
 const QUEUED_MS = 2000  // thời gian "chờ"
 const RUNNING_MS = 6000 // thời gian "đang chạy"
+
+// Kịch bản mẫu: đọc thẳng thư mục scenarios/ mỗi lần gọi, như backend thật sẽ làm
+const SCENARIOS = new URL('../../scenarios/', import.meta.url)
+const readScenario = (path) => JSON.parse(readFileSync(new URL(path, SCENARIOS), 'utf8'))
+const namesIn = (dir) => readdirSync(new URL(dir, SCENARIOS)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort()
+const VARIANTS = 'office-basic/variants/'
+const LOADS = 'office-basic/loads/'
 
 /** run_id -> { run_id, config, created, finished_at } */
 const runs = new Map()
@@ -155,6 +162,10 @@ function validate(c) {
   const add = (loc, msg) => errs.push({ loc: ['body', ...loc], msg, type: 'value_error' })
   if (!c || typeof c !== 'object') return [{ loc: ['body'], msg: 'Body phải là JSON object', type: 'type_error' }]
   if (!c.scenario_name) add(['scenario_name'], 'Thiếu tên kịch bản')
+  else if ([...c.scenario_name].length > 60) add(['scenario_name'], 'Tên kịch bản tối đa 60 ký tự')
+  c.traffic?.profiles?.forEach((p, i) => {
+    if (!Number.isInteger(p.sessions) || p.sessions < 0 || p.sessions > 40) add(['traffic', 'profiles', i, 'sessions'], `Số phiên ${p.type} phải từ 0 đến 40`)
+  })
   if (!Array.isArray(c.aps) || c.aps.length < 1 || c.aps.length > 4) add(['aps'], 'Số AP phải từ 1 đến 4')
   const u = c.traffic?.wifi_users
   if (typeof u !== 'number' || u < 1 || u > 40) add(['traffic', 'wifi_users'], 'Số người dùng Wi-Fi phải từ 1 đến 40')
@@ -210,6 +221,16 @@ http
     if (req.method !== 'GET') return send(res, 405, { detail: 'Method not allowed' })
     if (url.pathname === '/api/meta/positions')
       return send(res, 200, { P1: [2, 2], P2: [18, 2], P3: [10, 5], P4: [2, 8], P5: [18, 8] })
+    if (url.pathname === '/api/meta/profiles') return send(res, 200, readScenario('traffic-profiles.json'))
+    if (url.pathname === '/api/scenarios')
+      return send(res, 200, {
+        variants: namesIn(VARIANTS).map((name) => ({ name, option: readScenario(`${VARIANTS}${name}.json`).option })),
+        loads: namesIn(LOADS).map((name) => readScenario(`${LOADS}${name}.json`).traffic),
+      })
+    if (parts[0] === 'api' && parts[1] === 'scenarios' && parts.length === 3) {
+      if (!namesIn(VARIANTS).includes(parts[2])) return send(res, 404, { detail: 'Không tìm thấy kịch bản' })
+      return send(res, 200, readScenario(`${VARIANTS}${parts[2]}.json`))
+    }
     if (url.pathname === '/api/runs')
       return send(res, 200, [...runs.values()].sort((a, b) => b.created - a.created).map(summaryOf))
 

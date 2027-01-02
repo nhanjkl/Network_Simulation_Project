@@ -3,19 +3,21 @@
 // → thanh dưới cùng (tóm tắt, chi phí, Chạy 3 lần, Chạy mô phỏng).
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import type { Config, Load, Profile, RunSummary } from '../types'
-import { ApiError, createRun, getConfig, listRuns } from '../api/client'
-import { LOADS, OPTIONS, OPTION_INFO, sampleConfig } from '../lib/scenarios'
-import { CHANNELS, MAX_APS, errorCount, fromBackend, validate } from '../lib/validate'
+import type { Config, Load, Profile, RunSummary, TrafficProfiles } from '../types'
+import { ApiError, createRun, getConfig, getProfiles, listRuns } from '../api/client'
+import { LOADS, OPTIONS, OPTION_INFO, loadSamples, sampleConfig } from '../lib/scenarios'
+import type { Samples } from '../lib/scenarios'
+import { CHANNELS, MAX_APS, MAX_SESSIONS, errorCount, fromBackend, validate } from '../lib/validate'
 import type { FieldErrors } from '../lib/validate'
 import { PRICE, costOf } from '../lib/office'
 import { formatClock, formatNum, formatVnd } from '../lib/format'
 import OfficeMap from '../components/setup/OfficeMap'
 import Field from '../components/setup/Field'
+import ProfileAssumptions from '../components/setup/ProfileAssumptions'
 
 const SAMPLE_OPTIONS: readonly string[] = OPTIONS
 const LOAD_TEXT: Record<Load, string> = { low: 'tải thấp', high: 'tải cao' }
-const LOAD_CHIP: Record<Load, string> = { low: 'Thấp · 15 web, 3 file', high: 'Cao · 20 web, 10 file' }
+const LOAD_NAME: Record<Load, string> = { low: 'Thấp', high: 'Cao' }
 const QUESTION: Record<string, string> = {
   A: 'Cấu hình hiện tại có đáp ứng nhu cầu không?',
   B: 'Thêm AP có cải thiện hiệu năng không?',
@@ -33,21 +35,64 @@ function nameFor(option: string, load: Load, custom: boolean) {
   return custom ? `Tự cấu hình ${option} - ${LOAD_TEXT[load]}` : `Phương án ${option} - ${LOAD_TEXT[load]}`
 }
 
-function sample(option: string, load: Load): Config {
-  return { ...sampleConfig(option, load, 1), scenario_name: nameFor(option, load, false) }
+const runSuffix = (run: number) => ` - run ${run}`
+
+function sample(samples: Samples, option: string, load: Load): Config {
+  return { ...sampleConfig(samples, option, load, 1), scenario_name: nameFor(option, load, false) }
 }
 
-function sessions(c: Config, type: Profile) {
-  return c.traffic.profiles.find((p) => p.type === type)?.sessions ?? 0
+function sessions(traffic: Config['traffic'], type: Profile) {
+  return traffic.profiles.find((p) => p.type === type)?.sessions ?? 0
 }
 
+/** Tải kịch bản mẫu từ backend trước, có rồi mới hiện form */
 export default function ScenarioPage() {
+  const [samples, setSamples] = useState<Samples | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    loadSamples()
+      .then((s) => alive && setSamples(s))
+      .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
+    return () => {
+      alive = false
+    }
+  }, [attempt])
+
+  if (samples) return <ScenarioForm samples={samples} />
+  return (
+    <div className="setup-page">
+      <h1 className="page-title">Thiết lập thí nghiệm</h1>
+      {error ? (
+        <div className="alert alert-error" role="alert">
+          <strong>Không tải được kịch bản mẫu.</strong> {error}{' '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setError(null)
+              setAttempt((n) => n + 1)
+            }}
+          >
+            Thử lại
+          </button>
+        </div>
+      ) : (
+        <div className="card"><p className="muted">Đang tải kịch bản mẫu…</p></div>
+      )}
+    </div>
+  )
+}
+
+function ScenarioForm({ samples }: { samples: Samples }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const startLoad: Load = params.get('load') === 'low' ? 'low' : 'high'
   const startOption = SAMPLE_OPTIONS.includes(params.get('option') ?? '') ? params.get('option')! : 'A'
 
-  const [config, setConfig] = useState<Config>(() => sample(startOption, startLoad))
+  const [config, setConfig] = useState<Config>(() => sample(samples, startOption, startLoad))
   /** mẫu đang chọn: 'A' | 'B' | 'C' | 'custom' */
   const [mode, setMode] = useState<string>(startOption)
   const [nameTouched, setNameTouched] = useState(false)
@@ -59,6 +104,8 @@ export default function ScenarioPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [pastRuns, setPastRuns] = useState<RunSummary[]>([])
+  const [profiles, setProfiles] = useState<TrafficProfiles | null>(null)
+  const [profilesError, setProfilesError] = useState(false)
 
   const load = config.traffic.load
 
@@ -66,9 +113,13 @@ export default function ScenarioPage() {
     listRuns()
       .then((rs) => setPastRuns([...rs].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20)))
       .catch(() => setPastRuns([]))
+    getProfiles()
+      .then(setProfiles)
+      .catch(() => setProfilesError(true))
   }, [])
 
-  const errors = useMemo(() => ({ ...validate(config), ...serverErrors }), [config, serverErrors])
+  const nameSuffix = runThree ? runSuffix(1) : ''
+  const errors = useMemo(() => ({ ...validate(config, nameSuffix), ...serverErrors }), [config, nameSuffix, serverErrors])
   const otherErrors = Object.entries(errors).filter(([k]) => !FIELD_KEYS.has(k))
   const nErrors = errorCount(errors)
   const cost = costOf(config)
@@ -82,7 +133,7 @@ export default function ScenarioPage() {
 
   const chooseSample = (o: string) => {
     setMode(o)
-    setConfig(sample(o, load))
+    setConfig(sample(samples, o, load))
     setNameTouched(false)
     setSelectedAp(null)
     setCustomBw(false)
@@ -100,7 +151,7 @@ export default function ScenarioPage() {
   }
 
   const chooseLoad = (l: Load) => {
-    const traffic = sampleConfig('A', l, 1).traffic
+    const traffic = samples.traffic[l]
     update((c) => ({ ...c, traffic, scenario_name: nameTouched ? c.scenario_name : nameFor(c.option, l, mode === 'custom') }))
   }
 
@@ -153,13 +204,13 @@ export default function ScenarioPage() {
 
   // ----- Gửi chạy -----
   const run = async () => {
-    if (errorCount(validate(config)) > 0) return
+    if (errorCount(validate(config, nameSuffix)) > 0) return
     setSending(true)
     setFormError(null)
     const runs = runThree ? [1, 2, 3] : [config.sim.run]
     try {
       for (const r of runs) {
-        const name = runThree ? `${config.scenario_name} - run ${r}` : config.scenario_name
+        const name = runThree ? config.scenario_name + runSuffix(r) : config.scenario_name
         await createRun({ ...config, scenario_name: name, sim: { ...config.sim, run: r } })
       }
       navigate('/runs')
@@ -176,8 +227,8 @@ export default function ScenarioPage() {
     }
   }
 
-  const web = sessions(config, 'web')
-  const file = sessions(config, 'file')
+  const web = sessions(config.traffic, 'web')
+  const file = sessions(config.traffic, 'file')
   const monthly = PRICE.bandwidthMonthly
   const simHasError = Object.keys(errors).some((k) => k.startsWith('sim.') || k === 'option')
   const showSim = simOpen || simHasError
@@ -194,7 +245,7 @@ export default function ScenarioPage() {
           <div className="load-seg" role="group" aria-label="Mức tải">
             {LOADS.map((l) => (
               <button key={l} type="button" className={l === load ? 'load-seg-btn is-on' : 'load-seg-btn'} aria-pressed={l === load} onClick={() => chooseLoad(l)}>
-                {LOAD_CHIP[l]}
+                {LOAD_NAME[l]} · {sessions(samples.traffic[l], 'web')} web, {sessions(samples.traffic[l], 'file')} file
               </button>
             ))}
           </div>
@@ -211,7 +262,7 @@ export default function ScenarioPage() {
                 <span className="opt-mark">{o}</span>
                 <span>
                   <span className="sample-name">{OPTION_INFO[o]?.name}</span>
-                  <span className="sample-sub">{OPTION_INFO[o]?.sub}</span>
+                  <span className="sample-sub">{samples.configs[o].aps.length} AP · {formatNum(samples.configs[o].bottleneck.bandwidth_mbps, 0)} Mbps</span>
                 </span>
               </button>
             ))}
@@ -275,9 +326,10 @@ export default function ScenarioPage() {
         </div>
         <div className="field-grid cols-3">
           <Field label="Người dùng Wi-Fi" value={config.traffic.wifi_users} unit="người" hint="1–40 · số máy cầm tay trong văn phòng" error={errors['traffic.wifi_users']} onChange={setUsers} />
-          <Field label="Phiên duyệt web" value={web} unit="phiên" hint="Ngắt quãng ~1 Mbps · nhạy với độ trễ" error={errors['traffic.web']} onChange={(v) => setSessions('web', v)} />
-          <Field label="Phiên truyền file" value={file} unit="phiên" hint="Mỗi phiên gửi 20 MB · chiếm băng thông" error={errors['traffic.file']} onChange={(v) => setSessions('file', v)} />
+          <Field label="Phiên duyệt web" value={web} unit="phiên" hint={`0–${MAX_SESSIONS} · ngắt quãng, nhạy với độ trễ`} error={errors['traffic.web']} onChange={(v) => setSessions('web', v)} />
+          <Field label="Phiên truyền file" value={file} unit="phiên" hint={`0–${MAX_SESSIONS} · gửi liên tục, chiếm băng thông`} error={errors['traffic.file']} onChange={(v) => setSessions('file', v)} />
         </div>
+        <ProfileAssumptions data={profiles} failed={profilesError} />
       </section>
 
       {/* ③ Internet và mạng dây */}
@@ -369,11 +421,14 @@ export default function ScenarioPage() {
               className={errors.scenario_name ? 'name-input has-error' : 'name-input'}
               value={config.scenario_name}
               placeholder="Đặt tên kịch bản"
+              aria-invalid={!!errors.scenario_name}
+              aria-describedby="scenario-name-msg"
               onChange={(e) => {
                 setNameTouched(true)
                 update((c) => ({ ...c, scenario_name: e.target.value }))
               }}
             />
+            <div id="scenario-name-msg">{errors.scenario_name && <p className="field-error">{errors.scenario_name}</p>}</div>
             <div className="muted small">
               {config.aps.length} AP · Internet {formatNum(config.bottleneck.bandwidth_mbps, 0)} Mbps · {formatNum(config.traffic.wifi_users, 0)} Wi-Fi + {formatNum(config.wired.desktops, 0)} bàn · {formatNum(web, 0)} web, {formatNum(file, 0)} file · {formatNum(config.sim.duration_s, 0)} s
             </div>

@@ -7,6 +7,9 @@ export type FieldErrors = Record<string, string>
 
 export const CHANNELS = [36, 40, 44, 48]
 export const MAX_APS = 4
+/** Giới hạn theo schemas/experiment.schema.json */
+export const MAX_NAME = 60
+export const MAX_SESSIONS = 40
 
 function range(errs: FieldErrors, key: string, v: number, min: number, max: number, unit = '') {
   if (!Number.isFinite(v)) errs[key] = 'Chưa nhập số'
@@ -14,10 +17,16 @@ function range(errs: FieldErrors, key: string, v: number, min: number, max: numb
   else if (v < min || v > max) errs[key] = `Phải từ ${min} đến ${max}${unit ? ' ' + unit : ''}`
 }
 
-export function validate(c: Config): FieldErrors {
+/** `nameSuffix`: phần sẽ tự thêm vào tên khi gửi (ví dụ " - run 1"), cũng tính vào giới hạn độ dài */
+export function validate(c: Config, nameSuffix = ''): FieldErrors {
   const e: FieldErrors = {}
 
+  const nameMax = MAX_NAME - nameSuffix.length
+  const nameLength = [...c.scenario_name].length
   if (!c.scenario_name.trim()) e.scenario_name = 'Chưa đặt tên kịch bản'
+  else if (nameLength > nameMax) {
+    e.scenario_name = `Tên dài ${nameLength} ký tự, tối đa ${nameMax}${nameSuffix ? ` (chừa chỗ cho "${nameSuffix}")` : ''}`
+  }
   if (!c.option.trim()) e.option = 'Chưa có mã phương án'
 
   // Access point
@@ -38,8 +47,8 @@ export function validate(c: Config): FieldErrors {
   range(e, 'traffic.wifi_users', c.traffic.wifi_users, 1, 40, 'người')
   const web = c.traffic.profiles.find((p) => p.type === 'web')?.sessions ?? 0
   const file = c.traffic.profiles.find((p) => p.type === 'file')?.sessions ?? 0
-  range(e, 'traffic.web', web, 0, 100)
-  range(e, 'traffic.file', file, 0, 100)
+  range(e, 'traffic.web', web, 0, MAX_SESSIONS, 'phiên')
+  range(e, 'traffic.file', file, 0, MAX_SESSIONS, 'phiên')
   if (!e['traffic.web'] && !e['traffic.file']) {
     const machines = c.traffic.wifi_users + c.wired.desktops
     if (web + file === 0) e['traffic.web'] = 'Cần ít nhất 1 phiên web hoặc file'
