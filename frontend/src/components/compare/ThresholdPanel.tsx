@@ -1,5 +1,6 @@
-// Khối "Ngưỡng yêu cầu": 4 ô nhập, đổi số là bảng và biểu đồ tự tính lại.
+// Khối "Ngưỡng yêu cầu": mỗi ràng buộc một ô nhập, đổi số là bảng và biểu đồ tự tính lại.
 import type { Threshold } from '../../lib/thresholds'
+import { constraintsOf } from '../../lib/thresholds'
 
 interface Props {
   thresholds: Threshold[]
@@ -13,13 +14,17 @@ export default function ThresholdPanel({ thresholds, onChange, onReset, isDefaul
     <section className="card thr-panel" aria-labelledby="thr-title">
       <div className="thr-head">
         <h2 id="thr-title" className="section-title">Ngưỡng yêu cầu</h2>
-        <span className="thr-hint">Đổi số là bảng và biểu đồ tự tính lại</span>
+        <span className="thr-hint">
+          {isDefault
+            ? 'Theo tiêu chí của nhóm · trong các phương án đạt, chọn cái rẻ nhất'
+            : 'Đang dùng số khác với tiêu chí của nhóm, chỉ để thử'}
+        </span>
         <button type="button" className="thr-reset" onClick={onReset} disabled={isDefault}>
           Khôi phục mặc định
         </button>
       </div>
       <div className="thr-grid">
-        {thresholds.map((t) => {
+        {constraintsOf(thresholds).map((t) => {
           const id = `thr-${t.key}`
           return (
             <div key={t.key} className="thr-tile">
@@ -33,7 +38,7 @@ export default function ThresholdPanel({ thresholds, onChange, onReset, isDefaul
                   type="number"
                   inputMode="decimal"
                   min={0}
-                  step={t.key === 'loss' ? 0.5 : 1}
+                  step={t.key === 'pdr' ? 0.5 : 1}
                   value={Number.isFinite(t.value) ? t.value : ''}
                   onChange={(e) => {
                     const v = e.target.valueAsNumber

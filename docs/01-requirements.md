@@ -147,9 +147,16 @@ Mã F1–F6 khớp với handout. Mức ưu tiên: **M** = bắt buộc, **S** =
 ### 6.2 Tiêu chí chọn (công bố trước khi chạy thí nghiệm)
 
 1. **Ràng buộc** (đề xuất, **phải chốt trước khi chạy 18 run**, xem mục 12 ý D3): ở tải `high`, PDR của `web` ≥ 95 % và độ trễ trung bình của `web` ≤ 100 ms.
+   - Chỉ xét lưu lượng `web` (`by_profile.web` trong result.json), không gộp với `file`. PDR = 100 − `loss_pct`.
+   - So ngưỡng với trung bình qua các run của mỗi phương án.
+   - Chi phí và throughput tổng không có ngưỡng đạt / không đạt, chỉ dùng ở bước 2 và 3.
+   - Tải `low` chỉ để tham khảo: không xét ràng buộc, không đưa ra khuyến nghị.
 2. Trong các phương án thỏa ràng buộc, chọn phương án **chi phí thấp nhất** theo bảng giá.
 3. Nếu chi phí bằng nhau, chọn phương án có throughput tổng cao hơn.
-4. Nếu không phương án nào thỏa, chọn phương án vi phạm ít nhất và ghi rõ.
+4. Nếu không phương án nào thỏa, chọn phương án vi phạm ít nhất và ghi rõ là không đạt. "Vi phạm ít nhất" xét lần lượt:
+   - ít ràng buộc không đạt hơn;
+   - nếu bằng nhau, tổng mức vượt ngưỡng tương đối nhỏ hơn: max(0, trễ − 100) / 100 + max(0, mất gói − 5) / 5;
+   - nếu vẫn bằng nhau, áp dụng bước 2 và 3. Ràng buộc không có số liệu thì tính là không đạt.
 
 Lưu ý: chỉ số mô phỏng không đồng nghĩa với trải nghiệm người dùng thật (QoE).
 
@@ -213,7 +220,7 @@ Các điểm dưới đây ảnh hưởng tới code của nhiều người. Tà
 | --- | --- | --- | --- | --- |
 | D1 | Phiên nào chạy trên máy nào? (30 phiên, 26 STA + 4 máy bàn) | Trí (`traffic.cc`), kết quả và tính tái lập | Gán cố định theo thứ tự: phiên `web` gán sta1, sta2, …; phiên `file` gán tiếp theo thứ tự sta → desk | Chưa chốt |
 | D2 | Topology có node `switch` riêng không? | Phong (`topology.cc`), Hân (vẽ sơ đồ) | Schema cho phép node `switch` nhưng không bắt buộc. Code `sim/topology` hiện **không có switch**: mỗi AP nối thẳng router. Giữ như code thì ít việc nhất, Hân chỉ cần vẽ đúng `links` | Chưa chốt |
-| D3 | Ngưỡng ràng buộc chọn phương án (mục 6.2) | Cả nhóm, báo cáo | PDR web ≥ 95 %, trễ web ≤ 100 ms ở tải high | Chưa chốt, **phải chốt trước 18 run** |
+| D3 | Ngưỡng ràng buộc chọn phương án (mục 6.2) | Cả nhóm, báo cáo | PDR web ≥ 95 %, trễ web ≤ 100 ms ở tải high; cách chọn khi không phương án nào đạt ở mục 6.2 bước 4. Frontend đã làm theo gợi ý này | Chưa chốt, **phải chốt trước 18 run** |
 | D4 | Ai tính chỉ số từng run? Repo có `backend/app/metrics/parser.py`, `calculator.py` | Trí, Kiên | ns-3 tính; backend chỉ gộp và so sánh. `parser.py`/`calculator.py` bỏ hoặc chỉ dùng để kiểm tra chéo | Chưa chốt |
 | D5 | `api/experiments.py` dùng cho việc gì? (comment ghi "lưu, mở lại, tái chạy thí nghiệm (F6)", `ExperimentsPage` cũng ghi F6) | Kiên, Hân | Một thí nghiệm = một bộ run đã lưu: tạo bộ là chạy hàng loạt (F3.5), mở lại bộ là F6 | Chưa chốt |
 | D6 | Mốc thời gian mới thay cho 09/12 và 16/12 | Cả nhóm | Dời sao cho demo nội bộ 23/12 vẫn giữ được | Chưa chốt |

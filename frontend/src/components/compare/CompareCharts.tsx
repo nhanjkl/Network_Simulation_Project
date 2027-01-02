@@ -1,5 +1,5 @@
-// 3 biểu đồ thanh ngang: throughput, độ trễ, mất gói. Có râu ± độ lệch chuẩn và vạch ngưỡng đỏ.
-// Thanh xanh lá = đạt ngưỡng, xanh đậm = chưa đạt.
+// 3 biểu đồ thanh ngang: PDR web, độ trễ web, throughput tổng. Có râu ± độ lệch chuẩn và vạch ngưỡng đỏ.
+// Thanh xanh lá = đạt ngưỡng, xanh đậm = chưa đạt hoặc chỉ tham khảo.
 import type { Threshold } from '../../lib/thresholds'
 import { passes } from '../../lib/thresholds'
 import type { OptionAgg } from '../../lib/compare'
@@ -10,12 +10,12 @@ interface Props {
   thresholds: Threshold[]
 }
 
-const CHART_KEYS: Threshold['key'][] = ['throughput', 'delay', 'loss']
+const CHART_KEYS: Threshold['key'][] = ['pdr', 'delay', 'throughput']
 
 function ChartCard({ t, aggs }: { t: Threshold; aggs: OptionAgg[] }) {
   const rows = aggs.filter((a) => a.metrics[t.key] !== null)
-  const hasLimit = Number.isFinite(t.value)
-  const top = Math.max(hasLimit ? t.value : 0, ...rows.map((a) => a.metrics[t.key]!.mean + a.metrics[t.key]!.sd))
+  const limit = t.value !== null && Number.isFinite(t.value) ? t.value : null
+  const top = Math.max(limit ?? 0, ...rows.map((a) => a.metrics[t.key]!.mean + a.metrics[t.key]!.sd))
   const scale = top * 1.12 || 1
   const at = (v: number) => `${Math.min(100, Math.max(0, (v / scale) * 100))}%`
   const sdDigits = (sd: number) => (sd > 0 && sd < 0.1 ? 2 : 1)
@@ -24,7 +24,7 @@ function ChartCard({ t, aggs }: { t: Threshold; aggs: OptionAgg[] }) {
     <div className="card cmp-chart">
       <div className="cmp-chart-head">
         <h3 className="cmp-chart-title">{t.label} ({t.unit})</h3>
-        {hasLimit && <span className="cmp-chart-thr">ngưỡng {formatNum(t.value, t.value % 1 ? 1 : 0)}</span>}
+        {limit !== null && <span className="cmp-chart-thr">ngưỡng {formatNum(limit, limit % 1 ? 1 : 0)}</span>}
       </div>
       {rows.length === 0 ? (
         <p className="muted cmp-chart-empty">Chưa có số liệu.</p>
@@ -42,7 +42,7 @@ function ChartCard({ t, aggs }: { t: Threshold; aggs: OptionAgg[] }) {
                   aria-label={`${a.option}: ${formatNum(s.mean, 1)} ± ${formatNum(s.sd, sdDigits(s.sd))} ${t.unit}`}
                 >
                   <div className={`cmp-bar-fill ${ok ? 'is-good' : ''}`} style={{ width: at(s.mean) }} />
-                  {hasLimit && <div className="cmp-thr-line" style={{ left: at(t.value) }} />}
+                  {limit !== null && <div className="cmp-thr-line" style={{ left: at(limit) }} />}
                   {s.sd > 0 && (
                     <div className="cmp-whisker" style={{ left: at(s.mean - s.sd), width: `calc(${at(s.mean + s.sd)} - ${at(s.mean - s.sd)})` }} />
                   )}

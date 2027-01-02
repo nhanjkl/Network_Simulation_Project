@@ -7,7 +7,7 @@ import ConstraintBadge from '../components/ConstraintBadge'
 import MetricChart from '../components/MetricChart'
 import TopologyView from '../components/TopologyView'
 import ResultTable from '../components/ResultTable'
-import { DEFAULT_THRESHOLDS, passes } from '../lib/thresholds'
+import { DEFAULT_THRESHOLDS, constraintsOf, forLoad, passes, pdrOf } from '../lib/thresholds'
 import { costOf } from '../lib/office'
 import { LOAD_LABEL, formatNum, formatVnd } from '../lib/format'
 
@@ -55,13 +55,15 @@ export default function ResultsPage() {
   const cost = config ? costOf(config) : null
   const values: Record<string, number | null> = {
     throughput: summary.total_throughput_mbps,
-    delay: summary.mean_delay_ms,
-    loss: summary.loss_pct,
+    // Ràng buộc chỉ xét lưu lượng web
+    delay: byProfile.web.mean_delay_ms,
+    pdr: pdrOf(byProfile.web),
     cost: cost === null ? null : cost / 1_000_000,
   }
-  const verdicts = DEFAULT_THRESHOLDS.map((t) => ({ t, ok: passes(t, values[t.key]) }))
+  const thresholds = forLoad(DEFAULT_THRESHOLDS, info.load)
+  const verdicts = constraintsOf(thresholds).map((t) => ({ t, ok: passes(t, values[t.key]) }))
   const passed = verdicts.filter((v) => v.ok).length
-  const failedNames = verdicts.filter((v) => v.ok === false).map((v) => v.t.label.toLowerCase())
+  const failedNames = verdicts.filter((v) => v.ok !== true).map((v) => v.t.label)
   const isFake = result.simulator === 'fake'
   const sessions = (type: 'web' | 'file') => config?.traffic.profiles.find((p) => p.type === type)?.sessions
 
@@ -100,17 +102,17 @@ export default function ResultsPage() {
           <div className={`run-hero-source ${isFake ? 'is-fake' : ''}`}>
             {isFake ? 'Số liệu giả (chưa phải ns-3)' : `Kết quả từ ${result.simulator} · chạy mất ${formatNum(info.wall_time_s, 1)} s`}
           </div>
-          <div className="verdict">
+          {verdicts.length > 0 ? <div className="verdict">
             <div className={`verdict-ring ${passed === verdicts.length ? 'is-good' : ''}`}>
               {passed}/{verdicts.length}
             </div>
             <div>
-              <div className="verdict-title">Đạt {passed} trên {verdicts.length} ngưỡng</div>
+              <div className="verdict-title">Đạt {passed} trên {verdicts.length} ràng buộc</div>
               <div className="verdict-sub">
                 {failedNames.length ? `Chưa đạt: ${failedNames.join(', ')}` : 'Đáp ứng mọi yêu cầu đã đặt'}
               </div>
             </div>
-          </div>
+          </div> : <div className="run-hero-sub">Tải thấp chỉ để tham khảo, không xét đạt / chưa đạt</div>}
         </section>
 
         <section className="card">
@@ -147,12 +149,12 @@ export default function ResultsPage() {
 
       <div className="results-main">
         <div className="grid-2">
-          {DEFAULT_THRESHOLDS.map((t) => (
+          {thresholds.map((t) => (
             <ConstraintBadge
               key={t.key}
               threshold={t}
               value={values[t.key]}
-              note={t.key === 'cost' ? `Ngân sách ≤ ${t.value} ${t.unit} · giá giả định` : undefined}
+              note={t.key === 'cost' ? 'Dùng để chọn cái rẻ nhất trong các phương án đạt · giá giả định' : undefined}
             />
           ))}
         </div>
